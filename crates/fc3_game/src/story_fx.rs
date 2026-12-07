@@ -107,7 +107,8 @@ fn play_story_fx(
                 fx.playing.insert(p.id, e);
             }
             Some(e) if !on || d > REACH * 1.15 => {
-                commands.entity(e).despawn();
+                // (A one-off may have ended itself already.)
+                commands.entity(e).try_despawn();
                 fx.playing.remove(&p.id);
             }
             _ => {}

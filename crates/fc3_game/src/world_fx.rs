@@ -175,8 +175,10 @@ fn play_effects(
                     .id();
                 playing.insert(i, e);
             } else if gone {
+                // (A one-off may have ended itself already; it stays
+                // counted till then, so it doesn't play again in reach.)
                 if let Some(e) = playing.remove(&i) {
-                    commands.entity(e).despawn();
+                    commands.entity(e).try_despawn();
                 }
             }
             continue;
