@@ -286,6 +286,16 @@ pub(super) fn register(r: &Reg) -> mlua::Result<()> {
         c.enter_state(pawn.id().unwrap_or(PLAYER), "Idle");
     })?;
     r.constant("CAPI_Pawn.BelongToGOSMGroup", false)?;
+    // The player's conditional zone events (`EnableConditionalZoneEvents`:
+    // on as JAS_020 ends, off as chapter 8's mission is done; the host keeps
+    // him off the south island while on, `bounds`). Done: true.
+    r.f("CAPI_Pawn.SetConditionalZoneEventsEnabled", |c, (pawn, on): (Text, crate::values::Flag)| {
+        if pawn.id().unwrap_or(PLAYER) == PLAYER && c.conditional_zones != on.0 {
+            c.conditional_zones = on.0;
+            c.warn(format!("conditional zone events {}", if on.0 { "on" } else { "off" }));
+        }
+        true
+    })?;
     r.f("GetPlayerInSlot", |_, slot: Num| if slot.or(0.0) as i64 == 0 { PLAYER.to_string() } else { fc3_domino::INVALID_ID.to_string() })?;
     r.constant("GetNumberOfPlayers", 1.0)?;
     r.f("GetDifficulty", |c, ()| c.view.difficulty as f64)?;

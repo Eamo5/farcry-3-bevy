@@ -55,6 +55,12 @@ pub fn spawned_id(id: u64) -> bool {
     id & SPAWNED_IDS == SPAWNED_IDS
 }
 
+/// The mission whose end lifts the conditional zone events for good (the
+/// player's `OutOfBoundsParams`: `DisableGatingOnMissionComplete`).
+const GATING_LIFTED_BY: &str = "JAS_170_MAIN";
+/// The mission whose end (chapter 1's) turns them on.
+const GATING_SET_BY: &str = "JAS_020_MAIN";
+
 /// What a companion was told to do (`CAPI_Companion`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Companion {
@@ -471,6 +477,11 @@ impl Story {
             c.dead = s.dead.iter().copied().collect();
             c.missions.chapter = s.chapter;
             c.respawn = s.respawn;
+            // (A save from before they were kept: on once JAS_020 is done,
+            // as chapter 1's end turns them on.)
+            c.conditional_zones = s.conditional_zones.unwrap_or_else(|| {
+                c.missions.saved.missions.get(GATING_SET_BY).is_some_and(|(st, _)| *st == missions::State::Completed)
+            });
         }
         let lua = self.domino.lua();
         if let Ok(globals) = lua.globals().get::<Table>("PersistentGlobals") {
@@ -543,6 +554,7 @@ impl Story {
             respawn: c.respawn,
             current: c.in_progress().map(|m| m.name.clone()),
             persistent,
+            conditional_zones: Some(c.conditional_zones),
         }
     }
 
@@ -845,6 +857,19 @@ impl Story {
     /// present, not removed by a script).
     pub fn is_loaded(&self, id: u64) -> bool {
         self.core.borrow().is_loaded(id)
+    }
+
+    /// Whether the conditional zone events hold the player (the south
+    /// island out of bounds): on as a script set them, and never once
+    /// JAS_170 is done (`DisableGatingOnMissionComplete`, the player's
+    /// `OutOfBoundsParams`).
+    pub fn conditional_zones(&self) -> bool {
+        let c = self.core.borrow();
+        let done = |name: &str| {
+            c.missions.by_name(name).is_some_and(|m| m.state == missions::State::Completed)
+                || c.missions.saved.missions.get(name).is_some_and(|(s, _)| *s == missions::State::Completed)
+        };
+        c.conditional_zones && !done(GATING_LIFTED_BY)
     }
 
     /// The last id the story gave out (to listeners, and to what it spawned).
@@ -2616,6 +2641,30 @@ mod tests {
         let c = spawn(&again);
         assert!(spawned_id(a) && spawned_id(c));
         assert!(c > b && c != a, "{a} {b} {c}");
+    }
+
+    /// The player's conditional zone events follow the scripts, are kept in
+    /// a save, and in an older save are on once JAS_020 is done.
+    #[test]
+    fn conditional_zones_follow_the_scripts_and_saves() {
+        let story = empty_story();
+        assert!(!story.conditional_zones());
+        assert!(story.domino().lua().load(r#"return CAPI_Pawn.SetConditionalZoneEventsEnabled("1", true)"#).eval::<bool>().unwrap());
+        assert!(story.conditional_zones());
+        assert_eq!(story.save().conditional_zones, Some(true));
+        let mut again = empty_story();
+        again.boot_saved(&save::StorySave { conditional_zones: Some(true), ..Default::default() });
+        assert!(again.conditional_zones());
+        let mut old = empty_story();
+        old.boot_saved(&save::StorySave { missions: vec![("JAS_020_MAIN".into(), "Completed".into(), true)], ..Default::default() });
+        assert!(old.conditional_zones());
+        let mut done = empty_story();
+        done.boot_saved(&save::StorySave {
+            missions: vec![("JAS_170_MAIN".into(), "Completed".into(), true)],
+            conditional_zones: Some(true),
+            ..Default::default()
+        });
+        assert!(!done.conditional_zones());
     }
 
     /// A checkpoint kept in memory keeps nothing the story spawned among the

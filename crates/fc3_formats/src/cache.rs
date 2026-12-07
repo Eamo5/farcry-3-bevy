@@ -1523,6 +1523,9 @@ pub const ROOMS_REL: &str = "world/rooms.txt";
 pub const INTERIORS_REL: &str = "world/interiors.txt";
 /// The large interior volumes' own shapes (`interiors::shapes_to_bytes`).
 pub const INTERIOR_SHAPES_REL: &str = "world/interior_shapes.bin";
+/// The world's zone events by sector (`terrain::parse_zone_events`), one a
+/// line: `sector event`.
+pub const ZONES_REL: &str = "world/zones.txt";
 
 /// Sound points left out: voices and crowd chatter, story moments and
 /// scripted one-offs (explosions, thunder claps).

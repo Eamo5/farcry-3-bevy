@@ -30,6 +30,9 @@ pub struct StorySave {
     pub current: Option<String>,
     /// `PersistentGlobals`, as `path\ttype\tvalue` lines (see [`dump_table`]).
     pub persistent: Vec<String>,
+    /// The player's conditional zone events on (the south island closed);
+    /// None in saves from before they were kept.
+    pub conditional_zones: Option<bool>,
 }
 
 fn esc(s: &str) -> String {
@@ -93,6 +96,9 @@ impl StorySave {
         for line in &self.persistent {
             out += &format!("global\t{line}\n");
         }
+        if let Some(on) = self.conditional_zones {
+            out += &format!("zones\t{}\n", on as u8);
+        }
         out
     }
 
@@ -119,6 +125,7 @@ impl StorySave {
                 "respawn" => s.respawn = id(0),
                 "current" => s.current = Some(unesc(rest)),
                 "global" => s.persistent.push(rest.to_string()),
+                "zones" => s.conditional_zones = Some(rest == "1"),
                 _ => {}
             }
         }
@@ -228,9 +235,12 @@ mod tests {
             respawn: Some(42),
             current: Some("SQS_C4_MAIN".into()),
             persistent: vec!["DOC\u{1f}done\tb\t1".into()],
+            conditional_zones: Some(true),
             ..Default::default()
         };
         assert_eq!(StorySave::from_text(&s.to_text()).unwrap(), s);
+        // (Older saves didn't keep the zones.)
+        assert_eq!(StorySave::from_text("fc3story 1\nchapter\t2\n").unwrap().conditional_zones, None);
     }
 
     #[test]

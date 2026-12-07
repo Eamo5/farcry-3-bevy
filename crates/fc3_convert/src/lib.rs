@@ -548,6 +548,9 @@ pub fn convert(opts: &Options, ctx: &Context_, report: Reporter) -> Result<Manif
     if let Err(e) = convert_terrain_layers(&job) {
         job.error(format!("terrain layers: {e:#}"));
     }
+    if let Err(e) = convert_zones(&job) {
+        job.error(format!("zone events: {e:#}"));
+    }
     convert_sky(&job);
     convert_fx(&job);
     if opts.only_sectors.is_none() {
@@ -2620,6 +2623,20 @@ fn convert_collision(job: &Job, model_paths: &[String]) -> Result<()> {
 /// Water planes at or below this height (sea level plus a little) are the
 /// ocean's.
 const WATER_PLANE_MIN: f32 = 100.5;
+
+/// The world's zone events by sector (where it warns the player he's
+/// leaving it and takes him back; the south island's while it's closed).
+fn convert_zones(job: &Job) -> Result<()> {
+    if !job.should_write(cache::ZONES_REL) {
+        return Ok(());
+    }
+    let world = &job.opts.world;
+    let game_xml = job.vfs.read(&format!(r"worlds\{world}\generated\{world}.game.xml"))?;
+    let mut zones = ft::parse_zone_events(&game_xml)?;
+    zones.sort_unstable();
+    let text: String = zones.iter().map(|(id, e)| format!("{id} {e}\n")).collect();
+    write_atomic(job.root(), cache::ZONES_REL, text.as_bytes(), job.ctx)
+}
 
 fn convert_terrain_layers(job: &Job) -> Result<()> {
     if !job.should_write(cache::TERRAIN_LAYERS_REL) {

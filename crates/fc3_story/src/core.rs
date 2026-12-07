@@ -126,6 +126,9 @@ pub struct Core {
     pub out: Vec<Command>,
     pub actions: VecDeque<Action>,
     next_id: u64,
+    /// The player's conditional zone events on (`SetConditionalZoneEventsEnabled`:
+    /// the south island out of bounds, from JAS_020's end to chapter 8).
+    pub conditional_zones: bool,
     pub listeners: BTreeMap<u64, Listener>,
     pub delays: BTreeMap<u64, Delay>,
     /// Alarm boxes that have changed state: (state, who), the state as
@@ -270,6 +273,7 @@ impl Core {
             out: Vec::new(),
             actions: VecDeque::new(),
             next_id: 1,
+            conditional_zones: false,
             listeners: BTreeMap::new(),
             delays: BTreeMap::new(),
             alarms: HashMap::new(),

@@ -194,6 +194,59 @@ pub fn parse_layers(game_xml: &[u8]) -> Result<Vec<TerrainLayer>> {
         .collect())
 }
 
+/// A sector's zone event (`CWorldZoneEvent`): where the world warns the
+/// player he is leaving it, and where it takes him back; the conditional
+/// ones only while the player's conditional zone events are on (the south
+/// island, until the story opens it).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZoneEvent {
+    Warning,
+    OutOfBounds,
+    ConditionalWarning,
+    ConditionalOutOfBounds,
+}
+
+impl ZoneEvent {
+    pub fn from_code(code: u8) -> Option<ZoneEvent> {
+        match code {
+            1 => Some(ZoneEvent::Warning),
+            2 => Some(ZoneEvent::OutOfBounds),
+            4 => Some(ZoneEvent::ConditionalWarning),
+            5 => Some(ZoneEvent::ConditionalOutOfBounds),
+            _ => None,
+        }
+    }
+
+    pub fn conditional(self) -> bool {
+        matches!(self, ZoneEvent::ConditionalWarning | ZoneEvent::ConditionalOutOfBounds)
+    }
+
+    pub fn out_of_bounds(self) -> bool {
+        matches!(self, ZoneEvent::OutOfBounds | ZoneEvent::ConditionalOutOfBounds)
+    }
+}
+
+/// The world's zone events by sector id (`CWorldZoneEvent`'s
+/// `EventSectorGrid` in `generated\<world>.game.xml`, a grid of the world's
+/// sectors): (sector, event code). In fc3_main a band of warning (1) inside
+/// one of out of bounds (2) rings the world, and the south island is
+/// conditionally out of bounds (5) with a warning band (4) along the strait.
+pub fn parse_zone_events(game_xml: &[u8]) -> Result<Vec<(u32, u8)>> {
+    let root = crate::rml::parse(game_xml)?;
+    let Some(zones) = root.find("CWorldZoneEvent") else { bail!("no world zone events") };
+    let count = |k: &str| zones.attr(k).and_then(|v| v.parse::<i32>().ok());
+    if count("CountX") != Some(WORLD_SECTORS) || count("CountY") != Some(WORLD_SECTORS) {
+        bail!("zone event grid isn't the world's sectors ({:?} by {:?})", count("CountX"), count("CountY"));
+    }
+    let Some(grid) = zones.find("EventSectorGrid") else { bail!("no zone event grid") };
+    Ok(grid
+        .children
+        .iter()
+        .filter_map(|e| Some((e.attr("id")?.parse().ok()?, e.attr("event")?.parse().ok()?)))
+        .filter(|&(id, code): &(u32, u8)| (id as i32) < WORLD_SECTORS * WORLD_SECTORS && code != 0)
+        .collect())
+}
+
 /// The world's terrain noise transition (amplitude, sharpness, UV scale) from
 /// the `Environment` settings of `generated\<world>.game.xml`.
 pub fn parse_noise_transition(game_xml: &[u8]) -> [f32; 3] {

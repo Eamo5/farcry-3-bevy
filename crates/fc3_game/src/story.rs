@@ -1599,6 +1599,8 @@ enum Due {
 /// The hint box's key for a HUD popup (`DisplayCustomUIMsg`: the mission
 /// area's "leaving" warning), above every script's hint so it shows first.
 const POPUP_HINT: u64 = u64::MAX;
+/// The hint box's key for the world's out-of-bounds warning (`bounds`).
+pub const BOUNDS_HINT: u64 = u64::MAX - 1;
 
 /// A mission's card for the original HUD (`original_ui`): its title as
 /// it starts, its end.

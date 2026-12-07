@@ -238,7 +238,10 @@ No game data is included in this repository, and none is written into it.
   6 m/s, banking gently into turns. Both use the game's own first-person clips:
   a long fall throws the arms out into a dive, and the wingsuit unfolds along them (the game's
   membrane, rigged to its own skeleton) and the canopy is pulled as each opens. The parachute
-  shows its canopy overhead.
+  shows its canopy overhead. The world's own bounds hold at sea: in the band round the islands the
+  game's out-of-bounds warning shows, and past it, or after 5 s in it, the screen fades to black and
+  you are put back where you last stood inside, turned round; in the campaign the south island is
+  closed the same way until the story opens it.
 - **Collectibles**: the island's 120 relics, 20 lost letters and 16 memory cards, each worth cash and XP.
 - **Plants and syringes**: the island's plants go into a satchel. Arrowroot becomes medkits; the
   others mix into the game's syringe recipes in the journal, each lasting as its recipe says: marking

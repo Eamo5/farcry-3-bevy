@@ -412,3 +412,34 @@ that, the player's safety clamp to the terrain surface
 only acts within about a metre of it, and NPCs follow the navigation mesh's floor
 where it lies well below the terrain. `--pos x,y,z --underground` spawns on the
 floor just below z, for testing caves.
+
+## World bounds (CWorldZoneEvent)
+
+The same game.xml keeps the world's zone events, a grid of its 160 by 160
+sectors (EventSectorGrid, <Event id="<sector>" event="<code>"/>, 5811
+cells). In fc3_main a band of warning (1, 1022 sectors) inside one of out of
+bounds (2, 1023) rings both islands at sea, and the south island is
+conditionally out of bounds (5, 3557) behind a conditional warning band (4,
+209) along the strait. 	errain::parse_zone_events reads it; the converter
+writes world/zones.txt (sector event a line).
+
+ounds.rs holds the player to them. In a warning band the hint box shows the
+game's "WARNING: going out of bounds. Turn around!" (string 163339); after the
+player's OutOfBoundsMaxWarningTime (5 s) there, or at once on an out-of-
+bounds sector, the screen fades to black over OutOfBoundsFadeOutTime (1.5
+s), he stops 0.2 s in, and in the black (1 s) he is put back where he last
+stood inside (kept four times a second, on his feet, swimming or driving),
+turned round, his vehicle with him, and it fades back in over 1 s (the timings
+are the player's OutOfBoundsParams in 
+omadobjecttemplates.fcb). One who
+never stood inside (a placement or a save out there) goes to the middle of the
+nearest sector clear of the bounds. The conditional ones hold only while the
+story's conditional zone events are on (Story::conditional_zones): chapter
+1's end turns them on (CAPI_Pawn.SetConditionalZoneEventsEnabled, the
+EnableConditionalZoneEvents box), WIL_060_B20C and chapter 8 turn them off,
+and once JAS_170 is done they never hold
+(DisableGatingOnMissionComplete). Saves keep the flag; older saves take it
+as on once JAS_020 is done. A scene's view, flying free, death and a spawn
+waiting for its ground leave the player alone. Placed at -2016, 3040 (a
+warning sector beside the north island's sea), the warning shows, and 5 s on
+he is put down 64 m inside.
