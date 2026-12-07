@@ -5490,6 +5490,23 @@ fn run_story(
                     // (The engine's own budgets and streaming: nothing here
                     // limits entities or pauses the world's loading.)
                     "EnableHighPerfEntityLimiter" | "IgnoreEntityLimiter" | "WorldLoaderPause" => {}
+                    // (An outpost's flag controller, as it's taken, puts away
+                    // its safehouse's locked-state block, `mblockLockedState
+                    // MissionBlock`: the engine's own outpost flow, which
+                    // `outposts` plays here, alarms and reinforcements and
+                    // all; the block never runs. A vehicle kept out of the
+                    // motion blur, JAS_080's truck, isn't drawn apart: ours
+                    // smears the whole view as it turns, and only while a
+                    // clip asks for it.)
+                    "SafeHouseDeactivateMissionBlock" | "SafeHouseDeactivateMissionBlockOnUnlock" | "CAPI_Pawn.SetMotionBlurExclusion" => {}
+                    // (The bomb placing, `MissionBomb`: the player's state
+                    // machine shut down and restored about the stun, which
+                    // the story's own state callbacks play; the view's near
+                    // plane switched over as the bomb goes down, which ours
+                    // keeps as it is; and the observer's look kept within 40
+                    // degrees, which ours leaves free.)
+                    "CAPI_Pawn.ShutdownGOSM" | "CAPI_Pawn.RestoreGOSM" | "CAPI_Pawn.SetNearZ" => {}
+                    "CAPI_NPC.WriteBlackBoardFloat" if a(1).starts_with("ObserverEye") => {}
                     // (No HUD movie listens for the Bangkok flashbacks' own
                     // event: BNG_010's and BNG_030's `ShowBangkok`.)
                     "UISendEventToPlayer" if a(1) == "ShowBangkok" => {}
