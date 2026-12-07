@@ -819,6 +819,14 @@ is the story's own:
   `JAS_160_EscapeRopes`, waits on `QTE_Success`): the autopilot no longer
   ends it as a gameplay the game doesn't play, nor a sequence's
   `QteSetResult` as one the host doesn't run.
+  Such a gameplay's library entry (`gsf.lib`) also names its other people
+  and things, each with a move of its own (`OptionalPawns`: a move name and
+  an entity): Grant as he dies under the player's hands
+  (`ex_grantdeathqte_grant`), Riley at the torture, the mass grave's bodies
+  and Stevo, Fred, Mandy and Bill, the ropes' feet and hands. They had stood
+  still; each now plays its move's state for the same QTEs, bound to its
+  entity, beside the player's and the opponent's (`gsf::optional_pawns`;
+  two, Grant's heartbeat and Sam, have no move in the table).
   Each QTE also has a progress, 0 to 1 (a mash's intensity, a hold's time
   held, or what a clip's `QuickTimeEventSetPMSValues` sets), which the
   moves read as `Interactive_Float<n>` (n the QTE's id plus one): a state

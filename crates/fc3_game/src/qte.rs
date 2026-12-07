@@ -68,6 +68,8 @@ fn load_qte_moves(info: Res<CacheInfo>, mut moves: ResMut<QteMoves>) {
 /// A QTE the story created: its gameplay id and parameters.
 pub struct QteStart {
     pub id: u64,
+    /// The gameplay's name (`QTEGSF`, or its own: `JAS_020_GrantDeath`).
+    pub gameplay: String,
     pub params: HashMap<String, String>,
 }
 
@@ -177,6 +179,10 @@ struct Qte {
     player: String,
     npc: Option<String>,
     opponent: Option<u64>,
+    /// The gameplay's other people and things with moves of their own (its
+    /// `OptionalPawns`: Grant and his heartbeat, the mass grave's bodies,
+    /// Riley and Sam): each move, chosen by the same QTEs, and its entity.
+    others: Vec<(String, u64)>,
     anchor: Transform,
     results: [u8; SLOTS],
     /// Each QTE's progress, 0 to 1 (a mash's intensity, a hold's time held,
@@ -291,6 +297,7 @@ fn run_qtes(
         Query<(&Transform, &mut crate::wildlife::WildAnimal, Option<&crate::story_actors::StoryActor>), Without<crate::player::Player>>,
         MessageWriter<crate::combat::DamageEvent>,
     ),
+    (info, mut gsf): (Option<Res<CacheInfo>>, Local<Option<Vec<u8>>>),
 ) {
     // Tutorial modals pause virtual time while remaining in Playing. Their
     // inputs must not also answer a QTE in the paused world.
@@ -327,7 +334,20 @@ fn run_qtes(
             continue;
         };
         let npc = name("Optional_QTE_move_file").filter(|m| moves.moves.contains_key(m));
-        let paths: Vec<&String> = states.iter().chain(npc.iter().flat_map(|m| &moves.moves[m])).filter_map(|s| s.clip.as_ref()).collect();
+        // (Its library entry's others, each with a move: not the opponent
+        // the script named.)
+        let opponent_id = start.params.get("Optional_pawn/EntityID").and_then(|e| e.parse::<u64>().ok());
+        let library = gsf.get_or_insert_with(|| info.as_ref().and_then(|i| std::fs::read(i.root.join(fc3_formats::gsf::CACHE_REL)).ok()).unwrap_or_default());
+        let others: Vec<(String, u64)> = fc3_formats::gsf::optional_pawns(library, &start.gameplay)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(m, e)| moves.moves.contains_key(m) && Some(*e) != opponent_id && npc.as_deref() != Some(m.as_str()))
+            .collect();
+        let paths: Vec<&String> = states
+            .iter()
+            .chain(npc.iter().chain(others.iter().map(|(m, _)| m)).flat_map(|m| &moves.moves[m]))
+            .filter_map(|s| s.clip.as_ref())
+            .collect();
         let handles = paths.into_iter().map(|c| (c.clone(), server.load(cache_path(&fc3_formats::cache::anim_rel(c))))).collect();
         let data = host.story.data();
         let anchor = start.params.get("AnchorScene").and_then(|a| a.parse::<u64>().ok()).and_then(|a| data.entities.get(&a));
@@ -341,13 +361,14 @@ fn run_qtes(
                 Some(Transform::from_translation(t.translation - Vec3::Y * crate::player::HALF_HEIGHT).with_rotation(Quat::from_rotation_y(p.yaw + std::f32::consts::PI)))
             })
             .unwrap_or_default();
-        let opponent = start.params.get("Optional_pawn/EntityID").and_then(|e| e.parse::<u64>().ok());
-        info!("qte: {player} (opponent {opponent:?}, {npc:?})");
+        let opponent = opponent_id;
+        info!("qte: {player} (opponent {opponent:?}, {npc:?}; others {others:?})");
         qtes.active = Some(Qte {
             id: start.id,
             player,
             npc,
             opponent,
+            others,
             anchor,
             results: [q::NONE; SLOTS],
             progress: [0.0; SLOTS],
@@ -394,6 +415,7 @@ fn run_qtes(
             player,
             npc,
             opponent: story.map(|s| s.id),
+            others: Vec::new(),
             anchor,
             results: [q::NONE; SLOTS],
             progress: [0.0; SLOTS],
@@ -592,6 +614,16 @@ fn run_qtes(
                 let clip = anim(theirs, st.start, length(&npc_clip, st.start));
                 groups.push(Group { uid: 2, kind: GroupKind::Character, name: "opponent".into(), archetype: 0, clips: vec![clip] });
                 bindings.insert(2, npc);
+            }
+            // (The others each play their own move's state for the same
+            // QTEs: Grant's breaths as the player presses on his wound.)
+            for (i, (m, entity)) in qt.others.iter().enumerate() {
+                let Some(st) = q::select(&moves.moves[m], &qt.results, &qt.progress).map(|i| &moves.moves[m][i]) else { continue };
+                let Some(theirs) = st.clip.clone() else { continue };
+                let uid = 3 + i as u64;
+                let clip = anim(theirs.clone(), st.start, length(&Some(theirs), st.start));
+                groups.push(Group { uid, kind: GroupKind::Character, name: m.clone(), archetype: 0, clips: vec![clip] });
+                bindings.insert(uid, *entity);
             }
             if let Some(old) = qt.playing.take() {
                 cinema.stop_built(&old);

@@ -4351,6 +4351,7 @@ fn run_story(
                     "CreateSpecificGameplay" if a(1) == "QTEGSF" || args.iter().skip(2).any(|p| p.starts_with("QTE_move_file=")) => {
                         qtes.pending.push(crate::qte::QteStart {
                             id: a(0).parse().unwrap_or(0),
+                            gameplay: a(1),
                             params: args.iter().skip(2).filter_map(|p| p.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect(),
                         })
                     }

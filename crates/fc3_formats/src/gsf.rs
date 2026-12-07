@@ -41,6 +41,24 @@ pub fn entry(bytes: &[u8], name: &str) -> Result<Object> {
     entry.with_context(|| format!("GSF library has no {name}"))
 }
 
+/// A QTE gameplay's other people and things, each with its own move
+/// (`OptionalPawns`: `COptionalPawn`s, the move by name, field `D62D0B9F`,
+/// the entity under `Optional_pawn`): Grant as he dies, his heartbeat, the
+/// mass grave's bodies, Riley and Sam at the torture, the ropes. (Lower
+/// case, as the move table keys them.)
+pub fn optional_pawns(bytes: &[u8], name: &str) -> Result<Vec<(String, u64)>> {
+    let o = entry(bytes, name)?;
+    let Some(list) = o.child("OptionalPawns") else { return Ok(Vec::new()) };
+    Ok(list
+        .children_named("COptionalPawn")
+        .filter_map(|p| {
+            let moves = p.str_h(0xD62D_0B9F).filter(|m| !m.is_empty())?;
+            let entity = p.child("Optional_pawn")?.u64("EntityID").filter(|&e| e != 0 && e != u64::MAX)?;
+            Some((moves.to_ascii_lowercase(), entity))
+        })
+        .collect())
+}
+
 /// Being intoxicated (`CIntoxicatedMiniGame`): how the view sways (its
 /// horizontal and vertical reach and speed, as multipliers), how fast the
 /// drunken walk wanders (`MovementspeedFactor`), whether it wanders at all,
