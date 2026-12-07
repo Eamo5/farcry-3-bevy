@@ -187,7 +187,6 @@ pub(super) fn register(r: &Reg) -> mlua::Result<()> {
         "CAPI_Pawn.Holster",
         "CAPI_Pawn.ForceHolster",
         "CAPI_Pawn.SetAutoDraw",
-        "CAPI_Pawn.SetConditionalZoneEventsEnabled",
         "CAPI_Pawn.SetKickOnZipline",
         "CAPI_Pawn.PermitPawnToDetachFromZipline",
         "CAPI_Pawn.PreventPawnFromDetachingFromZipline",

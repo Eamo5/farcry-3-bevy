@@ -364,7 +364,13 @@ is the story's own:
   <on>` (the `UsableComponentModifier` box: JAS_060's radio tower zip line,
   held until the tower is taken; JAS_100's, BAM_060's) makes a usable thing
   unusable and back. A zip line with an end within 8 m of one held isn't
-  offered (`traversal::Unusable`); a reload lets them go.
+  offered (`traversal::Unusable`); a reload lets them go. The
+  `ZiplineModifier` box holds the player on a zip line
+  (`PreventPawnDetaching`: it ignores his `exitZipline` signal, and jump no
+  longer lets go until it's permitted again) or drops him off
+  (`RemovePawnFromZipline`: he falls, `ScriptedPlayer::drop_zipline`).
+  `ShowWorldMapTutorial` (JAS_060's, as the first tower is taken) opens and
+  closes the world map as `ShowWorldMap` does.
 * **Orders called out.** `PlayAIContextDialog <army> <group> <0|1>` (the
   `PlayContextDialog` box: HOY_020's VIPs' guards, SAM_020, JAS_150,
   BAM_055) has the nearest living soldier of the army (of the group, when

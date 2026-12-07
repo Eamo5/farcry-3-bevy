@@ -355,7 +355,9 @@ fn zip_prompt(
     }
 }
 
-/// Slides along the zip line, faster the steeper it runs; jump to let go.
+/// Slides along the zip line, faster the steeper it runs; jump to let go
+/// (unless a script holds him on, its `exitZipline` signal ignored: JAS_060's
+/// first ride; or drops him off, `RemovePawnFromZipline`).
 fn ride(
     time: Res<Time>,
     actions: Res<ActionState>,
@@ -363,6 +365,7 @@ fn ride(
     mut mount: ResMut<Mount>,
     mut players: Query<(Entity, &mut Transform, &mut Player, &Health)>,
     mut commands: Commands,
+    scripted: Option<ResMut<crate::story::ScriptedPlayer>>,
 ) {
     let Mount::Zip { cable, mut s, mut speed } = *mount else { return };
     let Ok((e, mut t, mut p, h)) = players.single_mut() else { return };
@@ -385,7 +388,14 @@ fn ride(
     let hang = at(s) - Vec3::Y * (2.05 - HALF_HEIGHT);
     t.translation = hang;
     let dir = (at(s + 0.5) - at(s)).normalize_or(Vec3::NEG_Z);
-    let done = s >= len - 1.5 || h.dead || actions.just_pressed(Action::Jump);
+    let held_on = scripted.as_ref().is_some_and(|s| s.ignored.iter().any(|n| n.eq_ignore_ascii_case("exitZipline")));
+    let dropped = scripted.is_some_and(|mut s| {
+        s.drop_zipline && {
+            s.drop_zipline = false;
+            true
+        }
+    });
+    let done = s >= len - 1.5 || h.dead || dropped || (actions.just_pressed(Action::Jump) && !held_on);
     if done {
         *mount = Mount::None;
         p.driving = false;

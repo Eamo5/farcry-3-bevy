@@ -1720,6 +1720,9 @@ pub struct ScriptedPlayer {
     /// Seconds the screen has been held black (a scene lifts it; this is
     /// the fallback).
     pub black_for: f32,
+    /// A script takes the player off his zip line (`RemovePawnFromZipline`:
+    /// he falls), for `traversal::ride`.
+    pub drop_zipline: bool,
     /// The inventory a mission put aside (`BackupInventory`).
     backup: Option<InventoryBackup>,
     /// That one came with a checkpoint, from before it: the block the
@@ -1825,6 +1828,7 @@ impl Default for ScriptedPlayer {
             tracked: None,
             fade: (0.0, 0.0, 0.0),
             black_for: 0.0,
+            drop_zipline: false,
             backup: None,
             backup_from_save: false,
             auto_draw: false,
@@ -4574,6 +4578,11 @@ fn run_story(
                             ui.boxes.push_back(box_);
                         }
                     }
+                    // The player's zip line: held on to by ignoring his
+                    // `exitZipline` signal (the box asks this first, and
+                    // ignores the signal itself), or dropped.
+                    "CAPI_Pawn.PreventPawnFromDetachingFromZipline" | "CAPI_Pawn.PermitPawnToDetachFromZipline" => {}
+                    "CAPI_Pawn.RemovePawnFromZipline" if a(0) == fc3_story::PLAYER.to_string() => scripted.drop_zipline = true,
                     // What a mission does to the player.
                     "CAPI_Player.SetIgnorePlayerSignal" => {
                         if a(2) == "true" || a(2) == "1" {
@@ -4636,7 +4645,9 @@ fn run_story(
                     // The world map opened or closed (`map::ScriptedMap`);
                     // JAS_100's reveal of the outposts' zones, the one just
                     // taken (the player's nearest) fading.
-                    "ShowWorldMap" => scripted_map.open = Some(a(0) == "true" || a(0) == "1"),
+                    // (Its tutorial's opening too: JAS_060's, the map shown as
+                    // the first radio tower is taken.)
+                    "ShowWorldMap" | "ShowWorldMapTutorial" => scripted_map.open = Some(a(0) == "true" || a(0) == "1"),
                     "ShowWorldMapOutpostReveal" => {
                         scripted_map.reveal = outposts
                             .list
