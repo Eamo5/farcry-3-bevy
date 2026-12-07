@@ -63,7 +63,7 @@ impl Plugin for StoryPlugin {
             .add_systems(PreUpdate, collect_crafts)
             .add_systems(PreUpdate, collect_menu_events)
             .add_systems(Startup, setup_story_ui)
-            .add_systems(Update, fade_screen)
+            .add_systems(Update, (fade_screen, observer_view))
             .add_systems(Update, start_story.after(crate::save::continue_game).run_if(in_state(GameState::Playing)))
             .add_systems(Update, run_story.in_set(StorySet).run_if(|state: Res<State<GameState>>| {
                 matches!(state.get(), GameState::Playing | GameState::Paused | GameState::Map | GameState::Journal | GameState::Shop)
@@ -1706,6 +1706,9 @@ pub struct ScriptedPlayer {
     /// The "observer" beautifiers pushed on the player: while any is, he
     /// stands still.
     pub observers: u32,
+    /// How far (degrees) he may look about meanwhile, as a script wrote it
+    /// (`ObserverEyeAngle`; `observer_view`).
+    pub observer_angle: Option<f32>,
     /// The machete drawn as the ceremonial knife (`IsChineseSwordEquipped`:
     /// JAS_240's hallucination, `weapons::BladeSwap`).
     pub ceremonial_knife: bool,
@@ -1823,6 +1826,7 @@ impl Default for ScriptedPlayer {
             hud_hidden: false,
             message: None,
             observers: 0,
+            observer_angle: None,
             ceremonial_knife: false,
             tracker_drawn: false,
             tracked: None,
@@ -4601,6 +4605,14 @@ fn run_story(
                     }
                     "CAPI_Pawn.PopBeautifier" if a(0) == fc3_story::PLAYER.to_string() && a(1).eq_ignore_ascii_case("observer") => {
                         scripted.observers = scripted.observers.saturating_sub(1);
+                        if scripted.observers == 0 {
+                            scripted.observer_angle = None;
+                        }
+                    }
+                    // How far the observer may look about (the mission
+                    // bomb's 40 degrees; its eye speed, 2, the look's own).
+                    "CAPI_NPC.WriteBlackBoardFloat" if a(0) == fc3_story::PLAYER.to_string() && a(1) == "ObserverEyeAngle" => {
+                        scripted.observer_angle = a(2).parse::<f32>().ok().filter(|d| d.is_finite() && *d >= 0.0);
                     }
                     "EnableGodMode" => scripted.god = a(0) != "0" && a(0) != "false",
                     "SetHudVisible" => scripted.hud_hidden = a(0) == "0" || a(0) == "false",
@@ -5501,12 +5513,11 @@ fn run_story(
                     "SafeHouseDeactivateMissionBlock" | "SafeHouseDeactivateMissionBlockOnUnlock" | "CAPI_Pawn.SetMotionBlurExclusion" => {}
                     // (The bomb placing, `MissionBomb`: the player's state
                     // machine shut down and restored about the stun, which
-                    // the story's own state callbacks play; the view's near
-                    // plane switched over as the bomb goes down, which ours
-                    // keeps as it is; and the observer's look kept within 40
-                    // degrees, which ours leaves free.)
+                    // the story's own state callbacks play; and the view's
+                    // near plane switched over as the bomb goes down, which
+                    // ours keeps as it is.)
                     "CAPI_Pawn.ShutdownGOSM" | "CAPI_Pawn.RestoreGOSM" | "CAPI_Pawn.SetNearZ" => {}
-                    "CAPI_NPC.WriteBlackBoardFloat" if a(1).starts_with("ObserverEye") => {}
+                    "CAPI_NPC.WriteBlackBoardFloat" if a(1) == "ObserverEyeSpeed" => {}
                     // (JAS_130's chase, as the player goes to the back seat:
                     // the engine's passenger aim, worked in the seat's frame,
                     // turned round to face back. Ours aims from the view, up
@@ -6460,6 +6471,24 @@ pub(crate) fn teleport(t: &mut Transform, p: &mut Player, pos: [f32; 3], yaw_deg
     p.spawning = true;
     p.keep_height = true;
     p.noclip = false;
+}
+
+/// The observer's look: while the player is held still as one (the
+/// "observer" beautifier) and a script has said how far he may look
+/// (`ObserverEyeAngle` on his blackboard: the mission bomb's 40 degrees), his
+/// view keeps within it of where it was as it was said; let go with him.
+/// (Not over a gameplay's own hold on the view.)
+fn observer_view(scripted: Res<ScriptedPlayer>, mut limits: ResMut<crate::player::ViewLimits>, players: Query<&Player>, mut ours: Local<bool>) {
+    let held = scripted.observers > 0 && scripted.observer_angle.is_some();
+    if held && !*ours && limits.0.is_none() {
+        let Ok(p) = players.single() else { return };
+        let a = scripted.observer_angle.unwrap_or(0.0).to_radians();
+        limits.0 = Some(crate::player::ViewArc { yaw: p.yaw, pitch: p.pitch, yaw_range: [-a, a], pitch_range: [-a, a] });
+        *ours = true;
+    } else if !held && *ours {
+        limits.0 = None;
+        *ours = false;
+    }
 }
 
 /// The full-screen black a mission fades in and out.
@@ -9293,6 +9322,35 @@ mod tests {
         let shown = scripted.on_map(&t);
         assert_eq!(shown.translation, Vec3::new(3382.0, 108.0, -2316.0));
         assert_eq!(shown.rotation, t.rotation);
+    }
+
+    /// An observer told how far he may look is held within it of where he
+    /// looked, and let go with the beautifier (or a reload's reset).
+    #[test]
+    fn observer_look_is_held_within_its_angle() {
+        let mut app = App::new();
+        app.init_resource::<ScriptedPlayer>().init_resource::<crate::player::ViewLimits>().add_systems(Update, observer_view);
+        app.world_mut().spawn(Player {
+            velocity: Vec3::ZERO, yaw: 1.0, pitch: 0.2, grounded: true, crouching: false,
+            swimming: false, noclip: false, spawning: false, keep_height: false,
+            last_landing_speed: 0.0, sprinting: false, spawned_at: 0.0, driving: false, armed_passenger: false,
+            eye: 1.7, air: default(), mantle: None, mounted: None, sliding: None, dragging: false,
+        });
+        app.update();
+        assert!(app.world().resource::<crate::player::ViewLimits>().0.is_none());
+        {
+            let mut s = app.world_mut().resource_mut::<ScriptedPlayer>();
+            s.observers = 1;
+            s.observer_angle = Some(40.0);
+        }
+        app.update();
+        let arc = app.world().resource::<crate::player::ViewLimits>().0.unwrap();
+        assert_eq!((arc.yaw, arc.pitch), (1.0, 0.2));
+        let (yaw, pitch) = arc.clamp(2.5, -1.0);
+        assert!((yaw - (1.0 + 40f32.to_radians())).abs() < 1e-4 && (pitch - (0.2 - 40f32.to_radians())).abs() < 1e-4);
+        *app.world_mut().resource_mut::<ScriptedPlayer>() = ScriptedPlayer::default();
+        app.update();
+        assert!(app.world().resource::<crate::player::ViewLimits>().0.is_none());
     }
 
     #[test]

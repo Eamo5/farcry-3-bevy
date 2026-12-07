@@ -6561,7 +6561,12 @@ to SQC_080, each a brief at its giver then its blocks):
   mission bomb's countdown) pushes the "observer" beautifier on the player
   while it turns his view to something, and pops it after; it had gone
   unplayed, and he could walk off mid-turn. While one is pushed he now
-  stands still (`ScriptedPlayer::observers`).
+  stands still (`ScriptedPlayer::observers`). The mission bomb also writes
+  how far he may look about meanwhile on his blackboard (`ObserverEyeAngle`,
+  40 degrees, with an eye speed of 2): his view is held within that of
+  where it looked as it was written (`story::observer_view`, a
+  `player::ViewLimits` arc, never over a gameplay's own), and let go with
+  the beautifier or a reload.
 * **Out from under the stone.** BAM_040's breakable pillars hold up falling
   stone covers (`Prefab_FallingStoneCover`): broken, the stone comes down
   and kills whoever is in its death trigger. The autopilot broke each one a
