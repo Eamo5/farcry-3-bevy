@@ -5507,6 +5507,11 @@ fn run_story(
                     // degrees, which ours leaves free.)
                     "CAPI_Pawn.ShutdownGOSM" | "CAPI_Pawn.RestoreGOSM" | "CAPI_Pawn.SetNearZ" => {}
                     "CAPI_NPC.WriteBlackBoardFloat" if a(1).starts_with("ObserverEye") => {}
+                    // (JAS_130's chase, as the player goes to the back seat:
+                    // the engine's passenger aim, worked in the seat's frame,
+                    // turned round to face back. Ours aims from the view, up
+                    // as the mouse goes up, facing any way.)
+                    "CAPI_Player.AddBoolFact" if a(1) == "Domino_PassengerVehicleShooterInvertPitch" => {}
                     // (No HUD movie listens for the Bangkok flashbacks' own
                     // event: BNG_010's and BNG_030's `ShowBangkok`.)
                     "UISendEventToPlayer" if a(1) == "ShowBangkok" => {}
