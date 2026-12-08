@@ -2780,6 +2780,16 @@ mod tests {
 
     /// A story opened again from a checkpoint spawns under ids past the one
     /// it replaces, never under one the world still keeps for the other's.
+    /// A threatening action is registered (`SetVisualStim`'s `Success`),
+    /// the host asked to show it.
+    #[test]
+    fn a_threatening_action_registers_for_the_host() {
+        let mut story = empty_story();
+        assert!(story.domino().lua().load(r#"return RegisterThreateningAction("1")"#).eval::<bool>().unwrap());
+        let asked = story.take_commands().into_iter().any(|c| matches!(c, Command::Native { name, args } if name == "RegisterThreateningAction" && args == ["1"]));
+        assert!(asked);
+    }
+
     #[test]
     fn a_death_fails_the_mission_through_the_callbacks_it_wires_not_through_other_outputs() {
         let graph = "\

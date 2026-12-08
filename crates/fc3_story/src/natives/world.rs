@@ -227,7 +227,11 @@ pub(super) fn register(r: &Reg) -> mlua::Result<()> {
             })
             .count() as f64
     })?;
-    r.f("RegisterThreateningAction", |c, emitter: Text| c.emit(Command::Native { name: "RegisterThreateningAction".into(), args: vec![emitter.0] }))?;
+    // (Registered: the box's `Success`.)
+    r.f("RegisterThreateningAction", |c, emitter: Text| {
+        c.emit(Command::Native { name: "RegisterThreateningAction".into(), args: vec![emitter.0] });
+        true
+    })?;
     for name in ["CAPI_Entity.EnableZiplineGetOutPoint", "CAPI_Entity.UpdateMaterialFloat"] {
         let n = name.to_string();
         r.f(name, move |c, args: mlua::Variadic<Text>| {

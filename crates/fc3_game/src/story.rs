@@ -184,6 +184,7 @@ fn apply_sides(
     mut npcs: Query<(&crate::story_actors::StoryActor, &mut crate::npc::Npc)>,
     mut thrown: ResMut<crate::controls::ThrowChoice>,
     mut orders: ResMut<crate::barks::OrderCalls>,
+    (mut threats, mut cleanup): (ResMut<crate::npc::ThreatStims>, ResMut<crate::npc::BodyCleanup>),
 ) {
     use crate::npc::Faction;
     let Some(mut host) = host else { return };
@@ -191,6 +192,12 @@ fn apply_sides(
         thrown.0 = Some(choice);
     }
     orders.0.append(&mut host.order_calls);
+    if std::mem::take(&mut host.player_threat) {
+        threats.player = true;
+    }
+    if let Some(range) = host.body_cleanup.take() {
+        cleanup.0 = Some(range);
+    }
     // Allies sent to a battlefield take up their posts round its point
     // (each its own, a few metres off).
     if !host.battlefield_posts.is_empty() {
@@ -1227,6 +1234,12 @@ pub struct StoryHost {
     pub recover: Vec<u64>,
     /// Orders scripts have someone call out, for `barks`.
     pub order_calls: Vec<(u8, Vec<u64>, &'static str)>,
+    /// A threatening action of the player's a script registered, for
+    /// `npc::ThreatStims`.
+    pub player_threat: bool,
+    /// The range beyond which a script clears the bodies, for
+    /// `npc::BodyCleanup`.
+    pub body_cleanup: Option<f32>,
     /// Characters vehicles can't hurt by ramming them, by id.
     pub collision_immune: std::collections::HashSet<u64>,
     /// Usable things scripts made unusable, and where they are.
@@ -1575,6 +1588,8 @@ impl StoryHost {
             vehicle_explosions: Vec::new(),
             recover: Vec::new(),
             order_calls: Vec::new(),
+            player_threat: false,
+            body_cleanup: None,
             collision_immune: std::collections::HashSet::new(),
             unusable: HashMap::new(),
             autopilot_burning: false,
@@ -5188,6 +5203,21 @@ fn run_story(
                         let group = if a(1) == fc3_domino::INVALID_ID { Vec::new() } else { host.story.group_members(&a(1)) };
                         let stimulus = if a(2).parse::<f32>().unwrap_or(0.0) as u8 == 1 { "inform_order_disperse" } else { "inform_order_regroup" };
                         host.order_calls.push((army, group, stimulus));
+                    }
+                    // The bodies lying beyond a range of the player cleared.
+                    "FindAndRemoveEntitiesOutOfRange" => {
+                        if let Ok(range) = a(0).parse::<f32>() {
+                            host.body_cleanup = Some(range);
+                        }
+                    }
+                    // A threatening action shown to whoever sees its maker
+                    // (`SetVisualStim`'s emitter: the player).
+                    "RegisterThreateningAction" => {
+                        if a(0).parse::<u64>().ok() == Some(fc3_story::PLAYER) {
+                            host.player_threat = true;
+                        } else {
+                            debug!("story: a threatening action by {}, not the player's, isn't shown", a(0));
+                        }
                     }
                     // A group told to look for cover afresh
                     // (`SetReEvaluateCover`: `group, fact, true`).

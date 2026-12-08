@@ -379,6 +379,18 @@ is the story's own:
 * **Cover looked for afresh.** `SetAIFactBool <group> ReEvaluateCover`
   (the `SetReEvaluateCover` box, 47 graphs: a fight moved on) has a group
   give up the cover it holds and look again (`npc::Npc::reevaluate_cover`).
+* **A threat seen.** `RegisterThreateningAction <emitter>` (the
+  `SetVisualStim` box: HUR_050's guards finding the warehouse rigged to
+  blow, SAM_020's C4 on the door) returns true, so the box goes on by its
+  `Success`, and with the player as the emitter puts every hostile who sees
+  him that frame (his own sight, as `npc::perceive` has it) in a fight at
+  once, knowing where he is (`npc::ThreatStims`). Another emitter is noted
+  and not shown.
+* **Bodies cleared.** `FindAndRemoveEntitiesOutOfRange <range>` (the
+  `RemoveEntitiesOutRange` box: JAS_200's last wave, JAS_220, SAM_015's road,
+  before their reinforcements) takes away at once the bodies lying further
+  than its range from the player, but one a script still watches
+  (`npc::BodyCleanup`); the living stay.
 * **Making their way to the fight.** `SetAIFactInt <group>
   perProgressionMode <n>` (the `SetProgressionMode` box, 88 graphs: SAM_015's
   reinforcements, SAM_020's, the waves sent to their posts) says how a

@@ -23,6 +23,8 @@ pub struct NpcPlugin;
 impl Plugin for NpcPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<NpcDirector>()
+            .init_resource::<ThreatStims>()
+            .init_resource::<BodyCleanup>()
             .add_message::<Noise>()
             .add_message::<SpawnEnemy>()
             .init_resource::<InjuryClips>()
@@ -1123,6 +1125,20 @@ struct Corpse {
     found: bool,
 }
 
+/// The range beyond which a script clears the bodies lying about
+/// (`RemoveEntitiesOutRange`'s `FindAndRemoveEntitiesOutOfRange`, before
+/// its mission's reinforcements come: JAS_200's last wave, SAM_015's road),
+/// for `sink_corpses`.
+#[derive(Resource, Default)]
+pub struct BodyCleanup(pub Option<f32>);
+
+/// Threatening actions scripts register (`RegisterThreateningAction`): the
+/// player made one this frame, and whoever sees him reacts to it.
+#[derive(Resource, Default)]
+pub struct ThreatStims {
+    pub player: bool,
+}
+
 /// A sound the AI can hear (gunshots, explosions).
 #[derive(Message, Clone, Copy)]
 pub struct Noise {
@@ -1973,15 +1989,17 @@ fn perceive(
     players: Query<(Entity, &Transform, &Player, &Health, Option<&crate::weapons::Inventory>)>,
     mut npcs: Query<(Entity, &Transform, &mut Npc, &Health), (Without<Corpse>, Without<Frozen>, Without<Riding>)>,
     beasts: Query<(Entity, &Transform, &Health, &crate::wildlife::WildAnimal, Has<crate::wildlife::Handled>), Without<Npc>>,
-    (cover, cinema, disguise, driving, rides): (
+    (cover, cinema, disguise, driving, rides, mut threats): (
         Res<crate::vegetation::Concealment>,
         Res<crate::cinema::Cinema>,
         Res<Disguise>,
         Res<crate::vehicles::Driving>,
         Query<&crate::vehicles::Vehicle>,
+        ResMut<ThreatStims>,
     ),
 ) {
     let dt = time.delta_secs();
+    let threatened = std::mem::take(&mut threats.player);
     let Ok((pe, pt, player, ph, inventory)) = players.single() else { return };
     // (The player in a vehicle is seen through it, its windows: its body
     // stood between him and every eye, and no one saw a driver.)
@@ -2074,6 +2092,15 @@ fn perceive(
             visible = false;
         }
         npc.sees_player = visible;
+        // A threat a script shows him the player making (`SetVisualStim`:
+        // HUR_050's guards finding the warehouse rigged to blow, the player
+        // in sight): a fight at once.
+        if threatened && visible && npc.state != NpcState::Combat {
+            npc.state = NpcState::Combat;
+            npc.state_time = 0.0;
+            npc.awareness = 1.0;
+            npc.last_known = Some(pt.translation);
+        }
         if std::env::var("FC3_SENSE_DEBUG").as_deref() == Ok("2") && (time.elapsed_secs() * 2.0).fract() < dt * 2.0 {
             let flat = Vec3::new(to.x, 0.0, to.z);
             info!("sense2: dist {dist:.1} reach {reach:.1} in_view {in_view} ahead {:.1} side {:.1} up {:.1} visible {visible} unseen {unseen} friendly {friendly} posture {posture} level {level} aw {:.2}", facing.dot(flat), facing.cross(Vec3::Y).dot(flat), to.y, npc.awareness);
@@ -3568,8 +3595,27 @@ fn react_to_death(
     }
 }
 
-fn sink_corpses(time: Res<Time>, mut commands: Commands, mut q: Query<(Entity, &mut Corpse, &mut Transform, Has<crate::story_actors::KeptBody>)>) {
+fn sink_corpses(
+    time: Res<Time>,
+    mut commands: Commands,
+    mut q: Query<(Entity, &mut Corpse, &mut Transform, Has<crate::story_actors::KeptBody>)>,
+    mut cleanup: ResMut<BodyCleanup>,
+    players: Query<&Transform, (With<Player>, Without<Corpse>)>,
+) {
     let dt = time.delta_secs();
+    // The bodies further off than a script's range gone at once (but one a
+    // script still watches).
+    if let (Some(range), Ok(pt)) = (cleanup.0.take(), players.single()) {
+        let mut gone = 0;
+        for (e, _, t, kept) in &q {
+            if !kept && t.translation.distance(pt.translation) > range {
+                commands.entity(e).despawn();
+                gone += 1;
+            }
+        }
+        debug!("bodies over {range} m off cleared: {gone}");
+        return;
+    }
     for (e, mut c, mut t, kept) in &mut q {
         c.age += dt;
         // (A body a script still watches stays.)
@@ -4187,6 +4233,26 @@ mod tests {
         app.world_mut().get_mut::<Npc>(e).unwrap().awareness = 0.6;
         app.world_mut().get_mut::<Npc>(e).unwrap().last_known = Some(Vec3::X);
         assert_eq!(step(1.0, &mut app), NpcState::Idle);
+    }
+
+    /// A script's clearing takes the bodies beyond its range of the player,
+    /// not one nearer, nor one a script still watches.
+    #[test]
+    fn a_clearing_takes_the_bodies_beyond_its_range_but_kept_ones() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins).init_resource::<BodyCleanup>().add_systems(Update, sink_corpses);
+        app.world_mut().spawn((crate::player::test_player(), Transform::IDENTITY));
+        let body = |app: &mut App, x: f32| app.world_mut().spawn((Corpse { age: 5.0, fall_axis: Vec3::X, skinned: true, found: false }, Transform::from_xyz(x, 0.0, 0.0))).id();
+        let near = body(&mut app, 5.0);
+        let far = body(&mut app, 30.0);
+        let kept = body(&mut app, 40.0);
+        app.world_mut().entity_mut(kept).insert(crate::story_actors::KeptBody);
+        app.world_mut().resource_mut::<BodyCleanup>().0 = Some(10.0);
+        app.update();
+        assert!(app.world().get_entity(near).is_ok());
+        assert!(app.world().get_entity(far).is_err());
+        assert!(app.world().get_entity(kept).is_ok());
+        assert!(app.world().resource::<BodyCleanup>().0.is_none());
     }
 
     /// A region's middle: a polygon's centroid of corners, a box's centre.
