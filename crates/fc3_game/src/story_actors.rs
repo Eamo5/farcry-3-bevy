@@ -1111,7 +1111,7 @@ fn actor_tasks(
     (mut rigs, moves, server, clips): (Query<&mut crate::characters::CharacterRig>, Res<CaMoves>, Res<AssetServer>, Res<Assets<crate::cache_assets::Fc3Clip>>),
     mut debug_actor: Local<Option<Option<u64>>>,
     (spatial, bodies): (SpatialQuery, Query<(), Or<(With<crate::npc::Npc>, With<StoryActor>, With<Player>)>>),
-    mut relax: ResMut<RelaxOrders>,
+    (mut relax, mut chairs): (ResMut<RelaxOrders>, ResMut<crate::npc::ChairClips>),
 ) {
     let Some(mut host) = host else { return };
     let dt = time.delta_secs();
@@ -1160,7 +1160,13 @@ fn actor_tasks(
                     task.own = true;
                     task.duration = 0.0;
                 }
-                let load = |c: Option<String>| c.map(|c| server.load(crate::cache_assets::cache_path(&fc3_formats::cache::anim_rel(&c))));
+                let mut load = |c: Option<String>| {
+                    c.map(|c| {
+                        let h = server.load(crate::cache_assets::cache_path(&fc3_formats::cache::anim_rel(&c)));
+                        chairs.note(&c, &h);
+                        h
+                    })
+                };
                 let (start, looped) = action_clips(&data, task.action, &moves, a.armed);
                 task.clips = (load(start), load(looped));
                 a.path = match &task.patrol {

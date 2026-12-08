@@ -325,17 +325,18 @@ pub fn sector_rel(sector_id: u32) -> String {
 
 /// A sector's navigation mesh (see [`CachedNav`]).
 /// The game's third-person death and hit clips for rifle-armed characters,
-/// one path per line (see `fc3_game::npc::InjuryClips`).
+/// and the deaths of one seated on a chair, one path per line (see
+/// `fc3_game::npc::InjuryClips`).
 pub const INJURY_CLIPS_REL: &str = "characters/injury_clips.txt";
 
 /// Whether a clip path is one of those.
 pub fn is_injury_clip(path: &str) -> bool {
     let p = path.to_ascii_lowercase();
     let file = p.rsplit('\\').next().unwrap_or("");
+    let chair_death = p.contains("\\injury\\death\\sitchair\\") && file.ends_with(".mab");
     p.contains("\\animations\\injury\\")
         && file.starts_with("3rdge_")
-        && file.ends_with("ak74.mab")
-        && !["snipertowers", "doubletakedown", "chair"].iter().any(|k| p.contains(k))
+        && (chair_death || (file.ends_with("ak74.mab") && !["snipertowers", "doubletakedown", "chair"].iter().any(|k| p.contains(k))))
 }
 
 pub fn nav_rel(sector_id: u32) -> String {
@@ -2281,6 +2282,17 @@ pub fn collision_index(text: &str) -> std::collections::HashSet<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The rifle-armed deaths and hits, and a seated one's deaths; not the
+    /// sniper towers', the double takedowns' or the chair's hits.
+    #[test]
+    fn injury_clips_take_the_chairs_deaths_only_of_its_variants() {
+        let a = r"graphics\characters\_common\animations\injury\";
+        assert!(is_injury_clip(&format!(r"{a}death\stand\head\3rdge_fulbst_diehead00_fromlt_+000fw_ak74.mab")));
+        assert!(is_injury_clip(&format!(r"{a}death\sitchair\noweapon\3rdge_fulb_sitchair_die_frombk_v01_+000fw_noweap.mab")));
+        assert!(!is_injury_clip(&format!(r"{a}hits\chair\3rdge_fulb_sitchair_hittorso_frombk_v00_+000fw_ak74.mab")));
+        assert!(!is_injury_clip(&format!(r"{a}death\snipertowers\ak74\3rdge_fulbst_snipertowersdeath_frombk_v00_+000fw_ak74.mab")));
+    }
 
     #[test]
     fn collision_round_trip() {

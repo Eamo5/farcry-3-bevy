@@ -628,6 +628,7 @@ fn take_spots(
     mut rigs: Query<(&mut CharacterRig, Option<&mut PartMotion>)>,
     mut held: Query<(&ChildOf, &mut Visibility), With<HeldWeapon>>,
     mut tidy: Local<f32>,
+    mut chairs: ResMut<crate::npc::ChairClips>,
     mut commands: Commands,
 ) {
     let Some(mut spots) = spots else { return };
@@ -718,9 +719,14 @@ fn take_spots(
             }
         };
         let clip: Handle<Fc3Clip> = server.load(cache_path(&cache::anim_rel(&path)));
+        chairs.note(&path, &clip);
         // (A scene's part from its start: there, that clip first.)
         let (first, post, post_yaw) = match &start {
-            Some((s, s_at, s_yaw)) => (server.load(cache_path(&cache::anim_rel(s))), *s_at, *s_yaw),
+            Some((s, s_at, s_yaw)) => {
+                let first = server.load(cache_path(&cache::anim_rel(s)));
+                chairs.note(s, &first);
+                (first, *s_at, *s_yaw)
+            }
             None => (clip.clone(), at, yaw),
         };
         let base = rig.clips().clone();
@@ -758,12 +764,12 @@ fn take_spots(
         commands.entity(e).insert(AtSpot { index: i, base, unarmed, part, abort });
         // FC3_SPOT_DEBUG: who took which.
         if std::env::var("FC3_SPOT_DEBUG").is_ok() {
-            info!("guard spot: {kind} at {at:.1?} facing {:.0}", yaw.to_degrees());
+            info!("guard spot: {kind} at {at:.1?} facing {:.0} ({})", yaw.to_degrees(), path.rsplit('\\').next().unwrap_or(""));
         }
     }
 }
 
-/// `FC3_SPOT_TEST[=kind]` (with `--noclip` near an outpost): from 25 s in,
+/// `FC3_SPOT_TEST[=kind|chair]` (with `--noclip` near an outpost): from 25 s in,
 /// stands the player a few metres in front of the nearest posted guard (of
 /// that kind) and looks at him, logging what he's doing.
 fn spot_test(
@@ -778,9 +784,11 @@ fn spot_test(
     if time.elapsed_secs() < 25.0 {
         return;
     }
+    // (`chair`: one seated on a chair.)
+    let chair = |i: usize| spots.list[i].clip.as_deref().is_some_and(|c| c.to_ascii_lowercase().contains("chair"));
     let near = guards
         .iter()
-        .filter(|(_, at, _)| want.is_empty() || want == "1" || spots.list[at.index].kind == want)
+        .filter(|(_, at, _)| want.is_empty() || want == "1" || spots.list[at.index].kind == want || (want == "chair" && chair(at.index)))
         .min_by(|a, b| a.0.translation.distance(pt.translation).total_cmp(&b.0.translation.distance(pt.translation)));
     let Some((gt, at, npc)) = near else { return };
     let facing = Vec3::new(-npc.post_yaw.sin(), 0.0, -npc.post_yaw.cos());

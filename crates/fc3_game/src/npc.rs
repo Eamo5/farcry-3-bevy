@@ -24,6 +24,7 @@ impl Plugin for NpcPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<NpcDirector>()
             .init_resource::<ThreatStims>()
+            .init_resource::<ChairClips>()
             .init_resource::<BodyCleanup>()
             .add_message::<Noise>()
             .add_message::<SpawnEnemy>()
@@ -775,6 +776,23 @@ enum Motion {
     Walk,
     Run,
     Crouch,
+    /// Seated on a chair (a guard's spot, a story character's action).
+    Chair,
+}
+
+/// The clips of sitting on a chair that characters play as their idle (a
+/// guard spot's loop or way in, a story action's), for the deaths of one
+/// seated: their paths (hashed in the cache) are known only as they load.
+#[derive(Resource, Default)]
+pub struct ChairClips(pub HashSet<AssetId<Fc3Clip>>);
+
+impl ChairClips {
+    /// Notes a clip loaded from `path` if it is one of sitting on a chair.
+    pub fn note(&mut self, path: &str, clip: &Handle<Fc3Clip>) {
+        if path.to_ascii_lowercase().contains("chair") {
+            self.0.insert(clip.id());
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -806,7 +824,9 @@ fn injury_kind(path: &str) -> Option<(bool, Motion, Region, Side)> {
     let p = path.to_ascii_lowercase();
     let file = p.rsplit('\\').next()?;
     let death = p.contains("\\death\\");
-    let motion = if p.contains("\\run\\") {
+    let motion = if p.contains("\\sitchair\\") {
+        Motion::Chair
+    } else if p.contains("\\run\\") {
         Motion::Run
     } else if p.contains("\\walk\\") {
         Motion::Walk
@@ -851,10 +871,17 @@ fn load_injury_clips(mut clips: ResMut<InjuryClips>, server: Res<AssetServer>, i
 }
 
 impl InjuryClips {
-    /// The best match, relaxing the side, then the region, then the motion.
+    /// The best match, relaxing the side, then the region, then the motion
+    /// (but one seated keeps to the chair's: a shot from in front, which
+    /// none of them is, still slumps him in it).
     fn pick(list: &[(Motion, Region, Side, Handle<Fc3Clip>)], m: Motion, r: Region, s: Side, rng: &mut Rng) -> Option<Handle<Fc3Clip>> {
-        let tries: [&dyn Fn(&(Motion, Region, Side, Handle<Fc3Clip>)) -> bool; 4] =
-            [&|c| c.0 == m && c.1 == r && c.2 == s, &|c| c.0 == m && c.1 == r, &|c| c.0 == m && c.2 == s, &|c| c.0 == Motion::Stand && c.2 == s];
+        let tries: [&dyn Fn(&(Motion, Region, Side, Handle<Fc3Clip>)) -> bool; 5] = [
+            &|c| c.0 == m && c.1 == r && c.2 == s,
+            &|c| c.0 == m && c.1 == r,
+            &|c| c.0 == m && c.2 == s,
+            &|c| m == Motion::Chair && c.0 == m,
+            &|c| c.0 == Motion::Stand && c.2 == s,
+        ];
         for t in tries {
             let found: Vec<&Handle<Fc3Clip>> = list.iter().filter(|c| t(c)).map(|c| &c.3).collect();
             if !found.is_empty() {
@@ -3535,11 +3562,12 @@ fn react_to_death(
     mut rng: ResMut<Rng>,
     mut anims: Query<&mut AnimRequest>,
     mut explosions: MessageWriter<crate::weapons::Explosion>,
-    (mut hits, injury, mut rigs, mut held): (
+    (mut hits, injury, mut rigs, mut held, chairs): (
         MessageReader<DamageEvent>,
         Res<InjuryClips>,
         Query<&mut CharacterRig>,
         Query<(&ChildOf, &mut Visibility), With<crate::characters::HeldWeapon>>,
+        Res<ChairClips>,
     ),
 ) {
     let player = players.single().ok();
@@ -3560,7 +3588,10 @@ fn react_to_death(
                     Region::Torso
                 };
                 let side = side_of(npc, t.translation, from.unwrap_or(t.translation));
-                if let Some(clip) = InjuryClips::pick(&injury.deaths, motion_of(npc), region, side, &mut rng) {
+                // (Seated, a chair's loop his idle: the chair's deaths.)
+                let seated = r.clips().clips.get(&AnimKind::Idle).is_some_and(|h| chairs.0.contains(&h.id()));
+                let motion = if seated { Motion::Chair } else { motion_of(npc) };
+                if let Some(clip) = InjuryClips::pick(&injury.deaths, motion, region, side, &mut rng) {
                     swap_clip(&mut r, AnimKind::Death, clip);
                 }
             }
@@ -4027,13 +4058,32 @@ fn kill_test(
     mut damage: MessageWriter<DamageEvent>,
     mut commands: Commands,
     (mut actions, progress, mut searched): (ResMut<crate::controls::ActionState>, Res<crate::progression::Progress>, Local<u8>),
+    (chairs, rigs): (Res<ChairClips>, Query<&CharacterRig>),
 ) {
     let Ok(mode) = std::env::var("FC3_KILL_TEST") else { return };
-    let Some((e, _)) = npcs.iter().find(|(_, n)| n.marker_id == u64::MAX) else { return };
     let Ok((pe, pt)) = players.single() else { return };
+    // (`spot`: the guard posted at a spot nearest the player, once
+    // `FC3_SPOT_TEST` has stood him before one, 27 s in; `chair`: of those,
+    // one seated on a chair.)
+    let target = if mode == "spot" || mode == "chair" {
+        if time.elapsed_secs() < 27.0 && clock.0.is_none() {
+            return;
+        }
+        let seated = |n: &Npc| n.rig.and_then(|r| rigs.get(r).ok()).and_then(|r| r.clips().clips.get(&AnimKind::Idle).map(|h| chairs.0.contains(&h.id()))).unwrap_or(false);
+        npcs.iter().filter(|(_, n)| n.at_spot && (mode == "spot" || seated(n))).min_by(|a, b| {
+            let d = |n: &Npc| n.post.distance(pt.translation);
+            d(a.1).total_cmp(&d(b.1))
+        })
+    } else {
+        npcs.iter().find(|(_, n)| n.marker_id == u64::MAX)
+    };
+    // (Once shot, a spot's guard is his no longer: the pictures go on.)
     let (start, shots) = &mut *clock;
+    if target.is_none() && (*shots == 0 || start.is_none()) {
+        return;
+    }
     let t = time.elapsed_secs() - *start.get_or_insert(time.elapsed_secs());
-    if t >= 2.0 && *shots == 0 {
+    if let Some((e, _)) = target.filter(|_| t >= 2.0 && *shots == 0) {
         let amount = if mode == "hit" { 10.0 } else { 10_000.0 };
         damage.write(DamageEvent {
             target: e,
@@ -4353,6 +4403,11 @@ mod tests {
         let k = |p: &str| injury_kind(p).map(|(d, m, r, s)| (d, m, r, s));
         assert_eq!(k(r"a\injury\death\run\torso\3rdge_fulbst_run_dietorso_frombk_v01_+000fw_ak74.mab"), Some((true, Motion::Run, Region::Torso, Side::Back)));
         assert_eq!(k(r"a\injury\death\stand\head\3rdge_fulbst_diehead00_fromlt_+000fw_ak74.mab"), Some((true, Motion::Stand, Region::Head, Side::Left)));
+        // (One seated on a chair.)
+        assert_eq!(
+            k(r"a\injury\death\sitchair\noweapon\3rdge_fulb_sitchair_die_frombk_v01_+000fw_noweap.mab"),
+            Some((true, Motion::Chair, Region::Torso, Side::Back))
+        );
         assert_eq!(
             k(r"a\injury\hits\crouch\torso\3rdge_fulbcr_idlealert_hittorso_from180rt_v00_ak74.mab"),
             Some((false, Motion::Crouch, Region::Torso, Side::Back))

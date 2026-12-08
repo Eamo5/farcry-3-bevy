@@ -683,8 +683,19 @@ field). Hoeing spots within 40 m of each other form a garden. A garden with no z
 `injury\hits\{idle,crouch}\...` hold the game's death and flinch clips for rifle-armed
 characters. The file names give the side the hit came from: `fromfw`, `frombk`
 (or `from180lt/rt`), `fromlt` and `fromrt`. The converter lists them in
-`characters/injury_clips.txt`: 101 deaths and 27 hits. The sniper-tower, double-takedown
-and chair variants are left out.
+`characters/injury_clips.txt`: 104 deaths and 27 hits. The sniper-tower and double-takedown
+variants are left out, and of the chair's, its hits (a seated guard hit gets up startled,
+his spot's abort clip).
+
+The chair's three deaths (`injury\death\sitchair\noweapon\3rdge_fulb_sitchair_die_from{bk,lt,rt}`)
+are for one seated: a guard at a chair spot (the outposts' `stp_sitonchair`,
+`stp_sitchair_repairweapon`, `stp_campfireguardchair`) or a story character on a chair's action.
+The clips of sitting on a chair are known by their paths only as they load (the cache hashes
+them), so the guard spots and story actions note them (`npc::ChairClips`, any path with
+`chair`), and a character killed with one as his idle dies from the chair. With no front
+death among them, a shot from in front picks any of the three rather than a standing one.
+`FC3_SPOT_TEST=chair` with `FC3_KILL_TEST=chair` (and `--noclip`) stands the player before a
+seated guard and shoots him.
 
 The game picks one by the enemy's motion, the hit's region (the head for headshots,
 otherwise the body or sometimes the legs), and the side of the shooter relative to
