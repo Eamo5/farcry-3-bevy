@@ -445,7 +445,13 @@ The wingsuit and parachute clips are under `vehicles\other\wingsuit\`:
   pulled out of the deploy and glide clips as clips of their own, in step with the arms. Then it
   unfolds along the forearms with the deploy, wrist loops on the hands. In the glide, the arms
   (and it) are out of view.
-* The deploys also attach `parachute_deploy` (the pilot chute), which is left out.
+* The parachute's deploy also attaches `parachute_deploy` on `Spine2`: the pilot chute
+  (`singleplayer\exotic\parachute\parachute_deploy.xbg`, skinned to the three bones of
+  `parachute_deploy_ref.skeleton`; prop skeleton `4C264042`, 3 tracks). It gets a rig of its own
+  on `Spine2` like the membrane, playing its tracks out of the deploy's clip: the right hand
+  pulls it from the pack and throws it up and out on its bridle. It is there for the deploy only
+  (the canopy's loop has no sub-clips), and its model, skeleton and the deploy's clip are loaded
+  with the other props so that it comes out with the first frame of the deploy.
 
 ### Repair tool
 

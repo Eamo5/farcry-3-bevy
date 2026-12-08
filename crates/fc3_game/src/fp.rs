@@ -467,6 +467,13 @@ const WOUND_PROP: u32 = 0xCE6D_9447;
 /// How far through its clip the wound goes (the arms down out of view).
 const WOUND_GONE_AT: f32 = 0.9;
 
+/// The pilot chute the parachute's deploy pulls out of the pack
+/// (`parachute_deploy` on `Spine2`): a skinned prop of three bones, its
+/// model and skeleton, and its prop skeleton in the deploy's clip.
+const PILOT_CHUTE_MODEL: &str = r"graphics\__fc3_graphics\singleplayer\exotic\parachute\parachute_deploy.xbg";
+const PILOT_CHUTE_SKELETON: &str = r"graphics\__fc3_graphics\singleplayer\exotic\parachute\parachute_deploy_ref.skeleton";
+const PILOT_CHUTE_PROP: u32 = 0x4C26_4042;
+
 /// When a thrown prop leaves the hand (gesture clip, prop, seconds into the
 /// clip): the hand's furthest reach.
 const RELEASES: &[(&str, &str, f32)] = &[
@@ -1670,6 +1677,12 @@ pub struct FpState {
     /// rig, `fp_arm_wound_01`), and its model and skeleton.
     wound: Option<Entity>,
     wound_assets: Option<(Handle<Fc3Model>, Handle<crate::cache_assets::Fc3Skeleton>)>,
+    /// The pilot chute while the parachute's deploy plays (its rig), its
+    /// model and skeleton, and its tracks out of the deploy's clip.
+    pilot_chute: Option<Entity>,
+    pilot_chute_assets: Option<(Handle<Fc3Model>, Handle<crate::cache_assets::Fc3Skeleton>)>,
+    pilot_chute_deploy: Option<Handle<Fc3Clip>>,
+    pilot_chute_clip: Option<Handle<Fc3Clip>>,
     /// The welding torch in hand while repairing.
     torch: Option<Entity>,
     /// The tagging camera in hand.
@@ -1730,6 +1743,13 @@ fn load_fp(mut state: ResMut<FpState>, server: Res<AssetServer>, info: Res<crate
         .with_settings(|m: &mut ModelSettings| m.skinned = true)
         .load(skinned_cache_path(&cache::model_rel(WOUND_MODEL)));
     state.wound_assets = Some((wound, server.load(cache_path(&cache::skeleton_rel(WOUND_SKELETON)))));
+    // (And the pilot chute, for a parachute opened at once.)
+    let chute = server
+        .load_builder()
+        .with_settings(|m: &mut ModelSettings| m.skinned = true)
+        .load(skinned_cache_path(&cache::model_rel(PILOT_CHUTE_MODEL)));
+    state.pilot_chute_assets = Some((chute, server.load(cache_path(&cache::skeleton_rel(PILOT_CHUTE_SKELETON)))));
+    state.pilot_chute_deploy = Context::Chute.intro().map(|(rel, _)| server.load(cache_path(&cache::anim_rel(&format!("{ANIM_ROOT}{rel}")))));
 }
 
 /// How far a mounted gun and the arms on it sit out from where the clips put
@@ -2275,6 +2295,31 @@ fn wingsuit_membrane(
             state.knife = None;
         }
         _ => {}
+    }
+    // The pilot chute, out of the pack as the parachute opens: with the
+    // deploy only (the canopy's loop has none).
+    let deploying = state.context == Some(Context::Chute) && state.intro > 0.0;
+    if !deploying {
+        if let Some(e) = state.pilot_chute.take() {
+            commands.entity(e).despawn();
+        }
+    } else if state.pilot_chute.is_none() {
+        if state.pilot_chute_clip.is_none() {
+            let deploy = state.pilot_chute_deploy.clone();
+            let tracks = deploy.and_then(|h| clips.get(&h).and_then(|c| c.0.sub_clips.iter().find(|s| s.skeleton_id == PILOT_CHUTE_PROP).cloned()));
+            state.pilot_chute_clip = tracks.map(|t| clips.add(Fc3Clip(Arc::new(t))));
+        }
+        let spine = state.rig.and_then(|r| rigs.get(r).ok()).and_then(|r| r.joint(name_hash("Spine2"))).map(|(_, j)| j);
+        let model = state.pilot_chute_assets.as_ref().and_then(|(m, _)| models.get(m));
+        if let (Some(spine), Some(m), Some(clip), Some((_, skeleton))) = (spine, model, state.pilot_chute_clip.clone(), state.pilot_chute_assets.clone()) {
+            let set = Arc::new(ClipSet { skeleton, clips: HashMap::from([(AnimKind::Shot, clip.clone()), (AnimKind::Idle, clip)]) });
+            let rig = crate::characters::spawn_rig_with(&mut commands, spine, &[m], None, set, Vec3::ZERO, None);
+            if let Some(e) = rig {
+                commands.entity(e).insert((NotShadowCaster, AnimRequest { kind: AnimKind::Shot, rate: 1.0 }));
+                debug!("fp: the pilot chute out, {:.2} s of the deploy left", state.intro);
+            }
+            state.pilot_chute = rig;
+        }
     }
     if state.context != Some(Context::Wingsuit) {
         if let Some(e) = state.membrane.take() {
