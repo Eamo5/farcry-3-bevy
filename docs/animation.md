@@ -416,7 +416,15 @@ Healing and looting use their own first-person clips, under `healing\` and `loot
   hashes. For example, the syringe has 3 bones, the meat 10, the meat bag 1 and the
   machete 3. The prop's root follows the sub-clip's bone-0 track relative to the
   attachment bone.
-* `fp_arm_wound_01` (a 7-bone wound skinned onto the forearm) is left out.
+* `fp_arm_wound_01`, the bullet wound the three pierce heals open on the right
+  forearm (attached to `RightForeArmTwistB`), is a skinned prop of 7 bones
+  (`fp_arm_wound_01_ref.skeleton`; prop skeleton `CE6D9447` in the clips).
+  Like the wingsuit's membrane it gets a small rig of its own on that joint,
+  playing its 7 tracks pulled out of the heal's clip as a clip of their own, at
+  the arms' rate (`fp::action_props`); it is loaded with the other props and
+  goes with the action. For the last tenth of its clip, as the arms go down,
+  it is hidden: its bones leave the arm there and showed as a dark speck in
+  the view.
 
 ### Freefall
 

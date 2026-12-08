@@ -457,6 +457,16 @@ const WINGSUIT_MODEL: &str = r"graphics\__fc3_graphics\_common\props\misc\wing_s
 const WINGSUIT_SKELETON: &str = r"graphics\__fc3_graphics\_common\props\misc\wing_suit_ref.skeleton";
 const WINGSUIT_PROP: u32 = 0x62B8_1C19;
 
+/// The bullet wound the arms' pierce-heal clips open on the forearm
+/// (`fp_arm_wound_01` on `RightForeArmTwistB`): a skinned prop of seven
+/// bones, its model and skeleton, and its prop skeleton in those clips.
+const WOUND_OBJECT: &str = "fp_arm_wound_01";
+const WOUND_MODEL: &str = r"graphics\__fc3_graphics\_common\characters\firstperson\fp_arm_wound_01.xbg";
+const WOUND_SKELETON: &str = r"graphics\__fc3_graphics\_common\characters\firstperson\fp_arm_wound_01_ref.skeleton";
+const WOUND_PROP: u32 = 0xCE6D_9447;
+/// How far through its clip the wound goes (the arms down out of view).
+const WOUND_GONE_AT: f32 = 0.9;
+
 /// When a thrown prop leaves the hand (gesture clip, prop, seconds into the
 /// clip): the hand's furthest reach.
 const RELEASES: &[(&str, &str, f32)] = &[
@@ -701,10 +711,11 @@ fn action_test(
 fn action_props(
     time: Res<Time>,
     mut state: ResMut<FpState>,
-    clips: Res<Assets<Fc3Clip>>,
+    mut clips: ResMut<Assets<Fc3Clip>>,
     models: Res<Assets<Fc3Model>>,
     rigs: Query<&CharacterRig>,
     mut health: Query<&mut crate::combat::Health, With<Player>>,
+    (server, mut anims): (Res<AssetServer>, Query<&mut AnimRequest>),
     mut commands: Commands,
 ) {
     if state.takedown.is_none() {
@@ -714,7 +725,58 @@ fn action_props(
         if let Some(e) = state.takedown_pistol.take() {
             commands.entity(e).despawn();
         }
+        if let Some(e) = state.wound.take() {
+            commands.entity(e).despawn();
+        }
         return;
+    }
+    // The bullet wound, with the pierce heals (once its model is in).
+    if state.wound.is_none() && state.takedown.as_ref().is_some_and(|td| td.props.is_some() && td.victim.is_none()) {
+        let rig = state.rig.and_then(|r| rigs.get(r).ok());
+        let clip = state.takedown.as_ref().and_then(|td| clips.get(&td.clip)).map(|c| c.0.clone());
+        if let (Some(rig), Some(clip)) = (rig, clip) {
+            if let Some(at) = clip.attachments.iter().find(|a| a.object == WOUND_OBJECT) {
+                let (model, skeleton) = state
+                    .wound_assets
+                    .get_or_insert_with(|| {
+                        let model = server
+                            .load_builder()
+                            .with_settings(|m: &mut crate::cache_assets::ModelSettings| m.skinned = true)
+                            .load(crate::cache_assets::skinned_cache_path(&cache::model_rel(WOUND_MODEL)));
+                        (model, server.load(cache_path(&cache::skeleton_rel(WOUND_SKELETON))))
+                    })
+                    .clone();
+                let joint = rig.joint(name_hash(&at.bone)).map(|(_, j)| j);
+                let tracks = clip.sub_clips.iter().find(|s| s.skeleton_id == WOUND_PROP).cloned();
+                if let (Some(joint), Some(m), Some(tracks)) = (joint, models.get(&model), tracks) {
+                    let own = clips.add(Fc3Clip(Arc::new(tracks)));
+                    let set = Arc::new(ClipSet { skeleton, clips: HashMap::from([(AnimKind::Shot, own.clone()), (AnimKind::Idle, own)]) });
+                    state.wound = spawn_rig_with(&mut commands, joint, &[m], None, set, Vec3::ZERO, None);
+                    if let Some(e) = state.wound {
+                        commands.entity(e).insert(NotShadowCaster);
+                    }
+                }
+            }
+        }
+    }
+    // (In step with the arms' clip; gone for its last moments, as the arms
+    // go down, its bones drawn off the arm into a speck in the view.)
+    let rate = state.action_rate;
+    if let Some(e) = state.wound {
+        if let Ok(mut req) = anims.get_mut(e) {
+            if req.kind != AnimKind::Shot || req.rate != rate {
+                *req = AnimRequest { kind: AnimKind::Shot, rate };
+            }
+        }
+        // (Not before its clip has begun: the rig starts idle.)
+        let ending = rigs.get(e).ok().is_some_and(|r| {
+            let (kind, t) = r.playing();
+            let length = r.clips().clips.get(&AnimKind::Shot).and_then(|h| clips.get(h)).map_or(f32::MAX, |c| c.0.duration);
+            kind == AnimKind::Shot && t >= length * WOUND_GONE_AT
+        });
+        if ending {
+            commands.entity(e).try_insert(Visibility::Hidden);
+        }
     }
     let props = state.props.clone();
     let rig = state.rig.and_then(|r| rigs.get(r).ok());
@@ -1604,6 +1666,10 @@ pub struct FpState {
     membrane: Option<Entity>,
     membrane_assets: Option<(Handle<Fc3Model>, Handle<crate::cache_assets::Fc3Skeleton>)>,
     membrane_clips: Option<(Handle<Fc3Clip>, Handle<Fc3Clip>)>,
+    /// The bullet wound on the forearm while the player patches it up (its
+    /// rig, `fp_arm_wound_01`), and its model and skeleton.
+    wound: Option<Entity>,
+    wound_assets: Option<(Handle<Fc3Model>, Handle<crate::cache_assets::Fc3Skeleton>)>,
     /// The welding torch in hand while repairing.
     torch: Option<Entity>,
     /// The tagging camera in hand.
@@ -1658,6 +1724,12 @@ fn load_fp(mut state: ResMut<FpState>, server: Res<AssetServer>, info: Res<crate
     let arms = std::env::var("FC3_FP_ARMS").unwrap_or_else(|_| ARMS.to_string());
     state.arms = Some(server.load_builder().with_settings(|s: &mut ModelSettings| s.skinned = true).load(skinned_cache_path(&cache::model_rel(&arms))));
     state.props = PROPS.iter().map(|(name, path)| (*name, server.load(cache_path(&cache::model_rel(path))))).collect();
+    // (The heals' wound loads with them, ready as a heal's clip is.)
+    let wound = server
+        .load_builder()
+        .with_settings(|m: &mut ModelSettings| m.skinned = true)
+        .load(skinned_cache_path(&cache::model_rel(WOUND_MODEL)));
+    state.wound_assets = Some((wound, server.load(cache_path(&cache::skeleton_rel(WOUND_SKELETON)))));
 }
 
 /// How far a mounted gun and the arms on it sit out from where the clips put
