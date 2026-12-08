@@ -386,6 +386,13 @@ is the story's own:
   him that frame (his own sight, as `npc::perceive` has it) in a fight at
   once, knowing where he is (`npc::ThreatStims`). Another emitter is noted
   and not shown.
+* **Hurt taken unmoved.** `SetAIFactBool <group> Domino_IgnoreHurt <on>`
+  (the `SetNPCFact` box: WIL_050's Oliver while his captors are shot round
+  him) has the group take its hurt without flinching or turning on whoever
+  hurt it (`npc::Npc::ignore_hurt`), until the fact goes off again or a
+  reload. The encounters' `Domino_IsInEncounterFact` (their people marked
+  as in one, for the engine's behaviour trees) is taken quietly, as is
+  JAS_150_B20's pop of the "swim" beautifier (ours swims with its own view).
 * **Bodies cleared.** `FindAndRemoveEntitiesOutOfRange <range>` (the
   `RemoveEntitiesOutRange` box: JAS_200's last wave, JAS_220, SAM_015's road,
   before their reinforcements) takes away at once the bodies lying further

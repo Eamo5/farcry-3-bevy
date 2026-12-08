@@ -604,6 +604,9 @@ pub struct Npc {
     /// off, as if held by the script) or minimally (held at gunpoint: the
     /// player seen and interesting sounds go unnoticed).
     pub impaired: Impaired,
+    /// Hurt taken unmoved, by a script's fact (`SetNPCFact` IgnoreHurt): no
+    /// flinch, and no turning on whoever hurt it.
+    pub ignore_hurt: bool,
     /// How it makes its way to the fight a script gives it, from outside
     /// (`SetProgressionMode`).
     pub progression: Progression,
@@ -913,7 +916,7 @@ fn hit_reactions(
         }
         let Ok((t, mut npc, h)) = npcs.get_mut(ev.target) else { continue };
         npc.since_hit = 0.0;
-        if h.dead || npc.flinch > 0.0 {
+        if h.dead || npc.flinch > 0.0 || npc.ignore_hurt {
             continue;
         }
         let from = ev.source.unwrap_or(t.translation);
@@ -1797,6 +1800,7 @@ pub(crate) fn new_npc(faction: Faction, role: Role, feet: Vec3, yaw: f32, marker
         faction,
         neutral: false,
         impaired: Impaired::Not,
+        ignore_hurt: false,
         progression: Progression::default(),
         armies: Armies::of(faction),
         relations: Relations::default(),
@@ -2319,7 +2323,8 @@ fn perceive(
                 npc.last_known = Some(src.unwrap_or(pt.translation));
             }
         }
-        for (target, src, by) in &hurt {
+        let unmoved = npc.ignore_hurt;
+        for (target, src, by) in hurt.iter().filter(|_| !unmoved) {
             if *target == e && by.is_some_and(|b| animals.iter().any(|(a, _, _)| *a == b)) {
                 // Bitten: turn on the animal.
                 npc.foe = *by;

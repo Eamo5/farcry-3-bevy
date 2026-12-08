@@ -282,6 +282,17 @@ fn apply_sides(
             }
         }
     }
+    // Hurt let pass (`SetNPCFact` IgnoreHurt): WIL_050's Oliver, kept on
+    // his knees while his captors are shot round him.
+    if !host.ignore_hurt.is_empty() {
+        for (actor, mut npc) in &mut npcs {
+            let Some(&ignore) = host.ignore_hurt.get(&actor.id) else { continue };
+            if npc.ignore_hurt != ignore {
+                debug!("story: {} ignores being hurt: {ignore}", actor.id);
+                npc.ignore_hurt = ignore;
+            }
+        }
+    }
     // Senses a script holds: a captive tied up forgets the fight.
     if !host.impaired.is_empty() {
         for (actor, mut npc) in &mut npcs {
@@ -1212,6 +1223,9 @@ pub struct StoryHost {
     pub damages: Vec<(u64, f32)>,
     /// Characters' senses as scripts hold them (`SetImpairedState`), by id.
     pub impaired: HashMap<u64, u8>,
+    /// Characters scripts have take their hurt unmoved (`SetNPCFact`
+    /// IgnoreHurt), by id.
+    pub ignore_hurt: HashMap<u64, bool>,
     /// How characters make their way to the fight a script gives them
     /// (`SetProgressionMode`: 0 straight, 1 shooting when hard pressed, 2
     /// shooting always, 3 straight without stopping), by id.
@@ -1575,6 +1589,7 @@ impl StoryHost {
             end_of_game: false,
             damages: Vec::new(),
             impaired: HashMap::new(),
+            ignore_hurt: HashMap::new(),
             progression: HashMap::new(),
             loot_chances: HashMap::new(),
             relations: HashMap::new(),
@@ -2815,6 +2830,7 @@ fn run_story(
             host.focus_since = None;
             host.near_at.clear();
             host.impaired.clear();
+            host.ignore_hurt.clear();
             host.progression.clear();
             host.loot_chances.clear();
             host.relations.clear();
@@ -5225,6 +5241,15 @@ fn run_story(
                         let members = host.story.group_members(&a(0));
                         host.recover.extend(members);
                     }
+                    // A group that takes its hurt without flinching or
+                    // turning on whoever hurt it (`SetNPCFact`, `group,
+                    // Domino_IgnoreHurt, on`).
+                    "SetAIFactBool" if a(1) == "Domino_IgnoreHurt" => {
+                        let on = a(2) == "true" || a(2) == "1";
+                        for id in host.story.group_members(&a(0)) {
+                            host.ignore_hurt.insert(id, on);
+                        }
+                    }
                     // An alarm box a script switched (`id, state`).
                     "SetAlarmState" => {
                         if let (Ok(id), Ok(state)) = (a(0).parse::<u64>(), a(1).parse::<u8>()) {
@@ -5568,6 +5593,14 @@ fn run_story(
                     // turned round to face back. Ours aims from the view, up
                     // as the mouse goes up, facing any way.)
                     "CAPI_Player.AddBoolFact" if a(1) == "Domino_PassengerVehicleShooterInvertPitch" => {}
+                    // (An encounter's people marked as in it, and out again,
+                    // for the engine's behaviour trees, which nothing here
+                    // reads: our encounters keep their own.)
+                    "SetAIFactBool" if a(1) == "Domino_IsInEncounterFact" => {}
+                    // (JAS_150_B20, as it begins, takes the "swim"
+                    // beautifier off the player's view: ours swims with its
+                    // own, nothing to take off.)
+                    "CAPI_Pawn.PopBeautifier" if a(1).eq_ignore_ascii_case("swim") => {}
                     // (No HUD movie listens for the Bangkok flashbacks' own
                     // event: BNG_010's and BNG_030's `ShowBangkok`.)
                     "UISendEventToPlayer" if a(1) == "ShowBangkok" => {}
