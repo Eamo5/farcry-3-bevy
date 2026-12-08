@@ -1471,18 +1471,25 @@ pub fn guard_spot_kind(name: &str) -> Option<&'static str> {
 pub const WORLD_FX_REL: &str = "world/effects.txt";
 /// The first line of a [`WORLD_FX_REL`] in this form (older lists lack the
 /// rotation and name, and are written again).
-pub const WORLD_FX_HEADER: &str = "# fc3-world-fx 3";
+pub const WORLD_FX_HEADER: &str = "# fc3-world-fx 4";
 
 /// What a placed effect is, by its library name, for the ones the game plays:
 /// a waterfall's spray where it lands or its mist, low drifting mist,
-/// fireflies, candle and torch flames, camp fires, and the ambient flies,
-/// falling leaves, smoke and dust (`ambient`, played only as authored).
-/// Quest and cinematic effects, lamp glows (the lamps draw their own) and the
-/// rest are left out.
+/// fireflies, candle and torch flames, camp fires, the ambient flies,
+/// falling leaves, smoke and dust (`ambient`, played only as authored), the
+/// haze and dust in a street light's beam (`lamp_haze`, after dark) and the
+/// water running off roofs in the rain (`gutter`). Quest and cinematic
+/// effects, lamp glows (the lamps draw their own) and the rest are left out.
 pub fn world_fx_kind(name: &str) -> Option<&'static str> {
     let n = name.to_ascii_lowercase();
     if n.starts_with("sha_") || ["cinematic", "jas_", "debug", "interior", "hallucination"].iter().any(|k| n.contains(k)) {
         return None;
+    }
+    if n.contains("weather_fx.fc3_rain_gutter") {
+        return Some("gutter");
+    }
+    if n.contains("lightseffects.lightfx_streetlight_volume") || n.contains("lightseffects.lightfx_streetlight_dust") {
+        return Some("lamp_haze");
     }
     if n.contains("clear_waterfall") || n.contains(".rapids.") {
         return Some(if n.contains("mist") || n.contains("fume") { "falls_mist" } else { "falls_spray" });
@@ -2282,6 +2289,18 @@ pub fn collision_index(text: &str) -> std::collections::HashSet<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The street lights' haze and dust and the gutters' water are played;
+    /// the lamps' own glows and the interiors' mist aren't.
+    #[test]
+    fn world_effects_take_the_street_lights_haze_and_the_gutters() {
+        assert_eq!(world_fx_kind("fc3_environment.lightseffects.lightfx_streetlight_volume"), Some("lamp_haze"));
+        assert_eq!(world_fx_kind("fc3_environment.lightseffects.lightfx_streetlight_dust"), Some("lamp_haze"));
+        assert_eq!(world_fx_kind("fc3_environment.weather_fx.fc3_rain_gutter"), Some("gutter"));
+        assert_eq!(world_fx_kind("fc3_environment.lightseffects.lightfx_streetlight_glowingpart"), None);
+        assert_eq!(world_fx_kind("fc3_environment.lightseffects.lightfx_lantern"), None);
+        assert_eq!(world_fx_kind("fc3_environment.weather_fx.fc3_area_myst_interior"), None);
+    }
 
     /// The rifle-armed deaths and hits, and a seated one's deaths; not the
     /// sniper towers', the double takedowns' or the chair's hits.

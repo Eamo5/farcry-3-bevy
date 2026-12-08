@@ -1,8 +1,10 @@
 //! The world's placed effects, played near the player: spray where
 //! waterfalls land and mist rolling off them, low mist drifting through the
 //! valleys, fireflies after dark, candle and torch flames, camp fires
-//! burning and dying down to embers, and the world's ambient life (flies,
-//! falling leaves, drifting smoke and dust). The converter keeps the kinds it knows
+//! burning and dying down to embers, the world's ambient life (flies,
+//! falling leaves, drifting smoke and dust), the haze and dust in the street
+//! lights' beams after dark and water running off the roofs' edges in the
+//! rain. The converter keeps the kinds it knows
 //! (`cache::world_fx_kind`), each with its effect, which plays as authored
 //! (`authored_fx`, turned as placed) where it's cached; else our flipbooks
 //! stand in.
@@ -39,6 +41,11 @@ enum Kind {
     Embers,
     /// Flies, falling leaves, smoke and dust: the game's own only.
     Ambient,
+    /// The haze and dust in a street light's beam, after dark (the game's
+    /// own only).
+    LampHaze,
+    /// Water running off a roof's edge, in the rain (the game's own only).
+    Gutter,
 }
 
 impl Kind {
@@ -53,6 +60,8 @@ impl Kind {
             "camp_fire" => Kind::CampFire,
             "embers" => Kind::Embers,
             "ambient" => Kind::Ambient,
+            "lamp_haze" => Kind::LampHaze,
+            "gutter" => Kind::Gutter,
             _ => return None,
         })
     }
@@ -78,6 +87,18 @@ impl Kind {
             Kind::Candle | Kind::Torch => 40.0,
             Kind::CampFire | Kind::Embers => 60.0,
             Kind::Ambient => 90.0,
+            Kind::LampHaze => 70.0,
+            Kind::Gutter => 50.0,
+        }
+    }
+
+    /// Whether it plays now: fireflies and the street lights' haze after
+    /// dark, the gutters in the rain, the rest always.
+    fn due(self, night: f32, rain: f32) -> bool {
+        match self {
+            Kind::Fireflies | Kind::LampHaze => night > 0.0,
+            Kind::Gutter => rain > 0.2,
+            _ => true,
         }
     }
 }
@@ -145,6 +166,7 @@ fn play_effects(
     time: Res<Time>,
     effects: Option<Res<WorldEffects>>,
     daylight: Res<crate::clouds::Daylight>,
+    weather: Res<crate::clouds::Weather>,
     cameras: Query<&GlobalTransform, With<PlayerCamera>>,
     mut particles: ResMut<Particles>,
     mut rng: ResMut<Rng>,
@@ -155,6 +177,7 @@ fn play_effects(
     let eye = cam.translation();
     let dt = time.delta_secs();
     let night = 1.0 - (daylight.0 / 0.3).clamp(0.0, 1.0);
+    let rain = weather.rain();
     let chance = |rate: f32, rng: &mut Rng| rng.f32() < rate * dt;
     for (i, &(kind, at, placed)) in effects.list.iter().enumerate() {
         let d = at.distance(eye);
@@ -167,8 +190,8 @@ fn play_effects(
         if let Some((turn, name)) = placed.filter(|(_, n)| crate::authored_fx::available(n)) {
             // (A little past its reach before it goes, so it doesn't flicker
             // at the edge.)
-            let wanted = d < kind.range() && (kind != Kind::Fireflies || night > 0.0);
-            let gone = d > kind.range() * 1.15 || (kind == Kind::Fireflies && night <= 0.0);
+            let wanted = d < kind.range() && kind.due(night, rain);
+            let gone = d > kind.range() * 1.15 || !kind.due(night, rain);
             if wanted && !playing.contains_key(&i) {
                 let e = commands
                     .spawn((Transform::from_translation(at).with_rotation(turn), crate::authored_fx::AuthoredFx(name), crate::authored_fx::NoLights))
@@ -274,7 +297,7 @@ fn play_effects(
                 }
             }
             // (Not cached: nothing stands in.)
-            Kind::Ambient => {}
+            Kind::Ambient | Kind::LampHaze | Kind::Gutter => {}
         }
     }
 }

@@ -349,9 +349,16 @@ Fireflies play only after dark. Fires set down with an encounter's props play
 their kind's usual effect (`camp_fire`, `camp_fireext`, `candlelight`, the
 torch's). Where an effect isn't cached, the particle
 flipbooks stand in. A waterfall's splashes fade out past 30 to 40 m by their own
-far clipping. Left out: quest and cinematic effects, lamp glows (the lamps draw
-their own), interiors, and the rest. `FC3_FX_DEBUG` logs how many effects play
-and how many particles live, every 2 s.
+far clipping. The haze and dust in the street lights' beams
+(`lightfx_streetlight_volume` and `_dust`, 271 placed, kind `lamp_haze`) play
+after dark, as the fireflies do, within 70 m; the water running off roofs'
+edges (`fc3_rain_gutter`, 28, kind `gutter`) plays while it rains
+(`clouds::Weather::rain` over 0.2), within 50 m; both only as authored. The
+list's header went to version 4 with them, so an older list is written again.
+Left out: quest and cinematic effects, lamp glows (the lamps draw their own:
+the lanterns' `lightfx_lantern`, the street lights' glowing parts), interiors,
+and the rest. `FC3_FX_DEBUG` logs how many effects play and how many particles
+live, every 2 s.
 
 Authored effects. Some effects are played as their definitions have them
 (`authored_fx`), not as flipbook stand-ins. `particle_effects::AUTHORED_EFFECTS`

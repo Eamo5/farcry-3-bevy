@@ -112,6 +112,11 @@ impl Weather {
         smoothstep(3.0, STORM, self.state)
     }
 
+    /// How hard it rains (0..1): from a third of the way into a storm.
+    pub fn rain(&self) -> f32 {
+        smoothstep(0.3, 1.0, self.storm())
+    }
+
     /// How much of the sky is clouded over (0..1).
     pub fn overcast(&self) -> f32 {
         smoothstep(1.0, 3.0, self.state)
@@ -571,7 +576,7 @@ fn rain(
     let Ok(cam) = cameras.single() else { return };
     let c = cam.translation();
     let underwater = crate::water::submerged(c, &heights, 0.0);
-    let intensity = if underwater { 0.0 } else { smoothstep(0.3, 1.0, weather.storm()) };
+    let intensity = if underwater { 0.0 } else { weather.rain() };
     if intensity > 0.01 {
         // The sound region's rain (else the coast's or the forest's), its
         // layers as heavy as the rain (its parameter, 0..1).
