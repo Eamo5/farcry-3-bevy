@@ -788,7 +788,15 @@ phone calls (they are its voices and subtitles): ours stands down. `FC3_PLAYER_D
 
 **Pause menu** (`original_ui::drive_pause`): pausing loads
 `M_PauseMenu.feu` at level 10 over the HUD (which `SetVisible 0` hides,
-and our own pause menu stands down: `menu::OriginalPause`), and the game
+and our own pause menu stands down: `menu::OriginalPause`), with its
+background, `ParallaxBG.feu`, under it at level 6 (the engine loads the two
+together: their names sit side by side in `FC3_d3d11.dll`). The background
+is the menu's own: a blurred jungle in teal and green mirrored about the
+page's fold, leaf silhouettes drifting over it and motes, the colours the
+menu's teal text is drawn for; until it was loaded, the paused world showed
+behind the menu as it was, and the text over a bright sky or sea was hard
+to read. Both go as play resumes. The world map page covers it; the item
+views draw over the canvas, so they show over it as before. And the game
 answers it as the engine did (above): `SetPageToLoad -1` for the pause
 page; on `SinglePlayerMenuLoaded`, `SetUnlockedMenus` (crafting and skills
 on; save off while on a mission, whose checkpoints save, `save::on_mission`,

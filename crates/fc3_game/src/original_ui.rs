@@ -321,6 +321,13 @@ fn run_interface(
 /// The pause menu's movie (a page manager) and its level, over the HUD's.
 const PAUSE_MOVIE: &str = r"UI\Singleplayer\Menu\Pause\M_PauseMenu.feu";
 const PAUSE_LEVEL: u32 = 10;
+/// The pause menu's background, which the engine loads with it (its name
+/// sits beside the menu's in `FC3_d3d11.dll`): blurred jungle in teal and
+/// green, mirrored, with silhouettes of leaves drifting and motes, the
+/// colours the menu's teal text is drawn for. Under the menu, over the
+/// minigames' and tutorials' movies, under the message boxes.
+const PAUSE_BG_MOVIE: &str = r"UI\Singleplayer\Menu\Pause\ParallaxBG.feu";
+const PAUSE_BG_LEVEL: u32 = 6;
 /// The pause list's "Abandon mission" (its text id).
 const ABANDON_TEXT: &str = "119083";
 /// The HUD's level (`MainHud.feu`, and the pieces it loads).
@@ -402,6 +409,7 @@ fn drive_pause(
             host.answer("IsSplitscreen", "0");
             host.answer("IsInvertActivateCancel", "0");
             host.event("SetVisible", &["0"]);
+            host.load(PAUSE_BG_MOVIE, PAUSE_BG_LEVEL);
             host.load(PAUSE_MOVIE, PAUSE_LEVEL);
             // (It draws its own cursor.)
             if let Ok((_, mut cursor)) = windows.single_mut() {
@@ -409,6 +417,7 @@ fn drive_pause(
             }
         } else {
             host.unload(PAUSE_LEVEL);
+            host.unload(PAUSE_BG_LEVEL);
             host.event("SetVisible", &["1"]);
         }
         return;
