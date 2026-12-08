@@ -366,6 +366,12 @@ cargo run --release -p fc3_convert          # incremental; --force rebuilds ever
 
 The cache is derived from your copy of the game. Keep it private and do not share or redistribute it.
 
+If the graphics device is lost while playing (the display driver resets, or other programs fill the
+card's memory), the renderer can't carry on: the game says so in a dialog and closes, and progress
+up to the last checkpoint or save is kept. Any other error that stops the game is told the same way.
+Automated runs (the story autopilot, screenshot tests, `FC3_NO_CRASH_DIALOG`) only log it.
+`FC3_LOSE_DEVICE=<s>` (tests) destroys the device that long into play.
+
 ## Controls
 
 | Input            | Action                          |

@@ -2,6 +2,7 @@
 
 mod birds;
 mod bloom;
+mod crash;
 mod burnables;
 mod burning;
 mod cache_assets;
@@ -349,6 +350,7 @@ impl Args {
 
 fn main() {
     let args = Args::parse();
+    crash::install_hook(args.screenshot.is_some());
     let root = fc3_formats::cache::default_cache_root();
     let info = CacheInfo::load(root.clone()).ok();
     let mut app = App::new();
@@ -544,7 +546,16 @@ fn main() {
             bevy::diagnostic::LogDiagnosticsPlugin { wait_duration: std::time::Duration::from_secs(10), ..default() },
         ));
     }
-    app.run();
+    if std::env::var_os("FC3_LOSE_DEVICE").is_some() {
+        app.add_systems(Update, crash::lose_device_test);
+    }
+    // (Stopped on an error: the player is told why, not left with the
+    // window gone.)
+    let screenshot_test = args.screenshot.is_some();
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.run())).is_err() {
+        crash::tell(screenshot_test);
+        std::process::exit(1);
+    }
 }
 
 /// The original interface's movies, when built in (`original-ui`).

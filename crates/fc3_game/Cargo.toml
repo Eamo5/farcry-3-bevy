@@ -26,6 +26,10 @@ event-listener = "5"
 fc3_ui = { path = "../fc3_ui", optional = true }
 avian3d = { version = "0.7", default-features = false, features = ["3d", "f32", "parry-f32", "parallel", "collider-from-mesh", "debug-plugin"] }
 
+# The dialog telling the player the game stopped (`crash.rs`).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
+
 [features]
 # Per-system frame profiling (see `profile.rs`).
 profile = ["bevy/trace", "bevy/debug"]
