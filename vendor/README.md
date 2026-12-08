@@ -36,6 +36,20 @@ alongside) with four changes, marked `fc3 patch` in
   binding array refuses: the view's bind group was invalid and the app quit
   (seen as a script moved the player across the island).
 
+`bevy_audio` is Bevy's 0.19.1 audio crate (MIT or Apache-2.0, licence files
+alongside) with one change, marked `fc3 patch` in `src/audio_output.rs` and
+`src/lib.rs`: the output follows its device. Upstream opens the default
+output device once; when it goes (a headset unplugged, a device disabled)
+rodio logs "audio stream error: The requested device is no longer
+available" and the game is silent for the rest of the session (seen in a
+campaign run). Now the stream's error callback marks the output lost, and
+`recover_audio_output` (before the playback systems, every 3 s or at once
+when lost) opens it again on the default device when it is lost or the
+default device has changed, then takes the sinks off everything playing so
+that each starts again on the new stream (loops from their start, the
+game's own re-sent ones as before). With no device at all it looks again
+every 3 s.
+
 `ruffle_render_wgpu`, `naga-agal` and `naga-pixelbender` are Ruffle's wgpu
 renderer and its AGAL and Pixel Bender shader compilers (MIT or Apache-2.0,
 `LICENSE.md` alongside), from Ruffle at
