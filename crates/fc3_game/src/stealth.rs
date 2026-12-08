@@ -441,6 +441,24 @@ fn fly_rocks(
 }
 const TAG_RANGE: f32 = 180.0;
 
+/// How far short of a thing the scripts wait to see (m) what the camera's
+/// look at it meets may be and it still be in the picture: its own other
+/// parts, the people gathered at it. JAS_200's meeting is photographed by
+/// a guard rail it is held at, and the men at the rail stood in front of
+/// its end, 3 m short, from the vantage point.
+pub(crate) const THING_SEEN_NEAR: f32 = 3.5;
+
+/// Where the camera looks at a placed thing: the middle of its model's
+/// bounds, the middle of their top, and its own place (its origin, all
+/// there is without its model). A guard rail's origin is at the deck it
+/// stands on, hidden from beside the bridge by the bridge's own sides.
+pub fn thing_points(gt: &GlobalTransform, model: Option<&crate::cache_assets::Fc3Model>) -> [Vec3; 3] {
+    let origin = gt.translation();
+    let Some(m) = model.filter(|m| m.aabb_min.cmple(m.aabb_max).all()) else { return [origin; 3] };
+    let centre = (m.aabb_min + m.aabb_max) * 0.5;
+    [gt.transform_point(centre), gt.transform_point(centre.with_y(m.aabb_max.y - 0.05)), origin]
+}
+
 fn camera_available(actions: &ActionState, player: &Player, health: &Health, scripted: &crate::story::ScriptedPlayer) -> bool {
     (actions.pressed(Action::Tag) || scripted.camera_drawn) && scripted.has_camera() && !health.dead && !player.swimming && !player.noclip && !player.driving
 }
@@ -462,12 +480,12 @@ fn binoculars(
         Res<crate::map::HudParams>,
         Query<(Entity, &GlobalTransform, &Health), (With<crate::wildlife::WildAnimal>, Without<Tagged>, Without<NoTag>, Without<Npc>)>,
     ),
-    (actors, mut saw, mut reported, mut story_dwell, placed, mut targets): (
+    (actors, mut saw, mut reported, mut story_dwell, (placed, thing_models), mut targets): (
         Query<(Entity, &GlobalTransform, &crate::story_actors::StoryActor, Has<NoTag>)>,
         MessageWriter<CameraSaw>,
         Local<std::collections::HashSet<u64>>,
         Local<HashMap<u64, f32>>,
-        Query<(Entity, &GlobalTransform, &crate::objects::PlacedId)>,
+        (Query<(Entity, &GlobalTransform, &crate::objects::PlacedId, Option<&crate::objects::WorldObject>)>, Res<Assets<crate::cache_assets::Fc3Model>>),
         ResMut<CameraTargets>,
     ),
 ) {
@@ -524,11 +542,26 @@ fn binoculars(
             let to = spot - cam.translation();
             let off = to.normalize_or_zero().dot(cam.forward().as_vec3()).clamp(-1.0, 1.0).acos().to_degrees();
             let hit = Dir3::new(to).ok().and_then(|dir| spatial.cast_ray(cam.translation(), dir, to.length(), true, &filter));
+            // (What it hits: a placed thing's id, a story character's.)
+            let what = hit.map(|h| (placed.get(h.entity).ok().map(|p| p.2 .0), actors.get(h.entity).ok().map(|a| a.2.id)));
             info!(
-                "camera up; awaited thing {id}: {:.1} m, {off:.1} degrees off, ray hits {:?}",
+                "camera up; awaited thing {id}: {:.1} m, {off:.1} degrees off, ray hits {:?} ({what:?})",
                 to.length(),
                 hit.map(|h| (h.entity, to.length() - h.distance))
             );
+        }
+        // (And those in the world, at each of their look points.)
+        for (e, gt, id, obj) in placed.iter().filter(|q| targets.awaited.contains(&q.2 .0)) {
+            let looks: Vec<(f32, f32, Option<f32>, bool)> = thing_points(gt, obj.and_then(|o| thing_models.get(&o.model)))
+                .iter()
+                .map(|p| {
+                    let to = *p - cam.translation();
+                    let off = to.normalize_or_zero().dot(cam.forward().as_vec3()).clamp(-1.0, 1.0).acos().to_degrees();
+                    let hit = Dir3::new(to).ok().and_then(|dir| spatial.cast_ray(cam.translation(), dir, to.length(), true, &filter));
+                    (to.length(), off, hit.map(|h| to.length() - h.distance), hit.is_some_and(|h| h.entity == e))
+                })
+                .collect();
+            info!("camera up; awaited thing {} in the world, its look points (m, degrees off, short by, itself): {looks:?}", id.0);
         }
     }
     let Ok(cam) = camera.single() else { return };
@@ -591,7 +624,7 @@ fn binoculars(
     // Things the scripts wait to see (not characters): their middle.
     if !targets.awaited.is_empty() {
         let mut in_world = Vec::new();
-        for (e, gt, id) in &placed {
+        for (e, gt, id, obj) in &placed {
             if !targets.awaited.contains(&id.0) {
                 continue;
             }
@@ -599,13 +632,17 @@ fn binoculars(
             if reported.contains(&id.0) {
                 continue;
             }
-            let to = gt.translation() - eye;
-            let dist = to.length();
-            if dist > range * perks.tag_range || to.normalize_or_zero().dot(fwd) < 4f32.to_radians().cos() {
-                continue;
-            }
-            let Ok(dir) = Dir3::new(to) else { continue };
-            if spatial.cast_ray(eye, dir, dist, true, &filter).is_none_or(|hit| hit.entity == e || hit.distance > dist - 0.8) {
+            // (Any of its look points in view and not hidden.)
+            let points = thing_points(gt, obj.and_then(|o| thing_models.get(&o.model)));
+            let seen = points.iter().any(|p| {
+                let to = *p - eye;
+                let dist = to.length();
+                if dist > range * perks.tag_range || to.normalize_or_zero().dot(fwd) < 4f32.to_radians().cos() {
+                    return false;
+                }
+                Dir3::new(to).is_ok_and(|dir| spatial.cast_ray(eye, dir, dist, true, &filter).is_none_or(|hit| hit.entity == e || hit.distance > dist - THING_SEEN_NEAR))
+            });
+            if seen {
                 story_seen.push((id.0, false));
             }
         }
@@ -621,7 +658,7 @@ fn binoculars(
                 continue;
             }
             let Ok(dir) = Dir3::new(to) else { continue };
-            if spatial.cast_ray(eye, dir, dist, true, &filter).is_none_or(|hit| hit.distance > dist - 1.0) {
+            if spatial.cast_ray(eye, dir, dist, true, &filter).is_none_or(|hit| hit.distance > dist - THING_SEEN_NEAR) {
                 story_seen.push((id, false));
             }
         }

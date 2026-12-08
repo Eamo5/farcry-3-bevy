@@ -613,7 +613,10 @@ fn apply_entity_poses(
     poses: Res<EntityPlacements>,
     nav: Res<crate::nav::NavMesh>,
     mut actors: Query<(Entity, &mut crate::story_actors::StoryActor, &mut Transform, Option<&AppliedPose>)>,
-    mut props: Query<(Entity, Ref<crate::objects::PlacedId>, &mut Transform, Option<&AppliedPose>, Option<&ChildOf>), Without<crate::story_actors::StoryActor>>,
+    mut props: Query<
+        (Entity, Ref<crate::objects::PlacedId>, &mut Transform, Option<&AppliedPose>, Option<&ChildOf>, Has<crate::vehicles::Vehicle>),
+        Without<crate::story_actors::StoryActor>,
+    >,
     parents: Query<&GlobalTransform>,
     mut commands: Commands,
 ) {
@@ -631,7 +634,7 @@ fn apply_entity_poses(
         actor.relocate(pose.translation, &nav);
         commands.entity(entity).insert(AppliedPose(revision));
     }
-    for (entity, id, mut at, applied, parent) in &mut props {
+    for (entity, id, mut at, applied, parent, vehicle) in &mut props {
         let Some(&(revision, mut pose)) = poses.poses.get(&id.0) else { continue };
         if !id.is_added() && applied.is_some_and(|a| a.0 == revision) {
             continue;
@@ -642,6 +645,9 @@ fn apply_entity_poses(
         pose.scale = at.scale;
         *at = pose;
         commands.entity(entity).insert(AppliedPose(revision));
+        if vehicle {
+            commands.entity(entity).insert(crate::vehicles::SetDown { at: pose, since: 0.0 });
+        }
     }
 }
 
@@ -1094,6 +1100,10 @@ pub struct StoryHost {
     ai_seen: std::collections::HashMap<u64, u8>,
     /// The autopilot has the player crouched, creeping through.
     creeping: bool,
+    /// When the autopilot last held the camera up at a thing to photograph
+    /// (standing for it: crouched, the parapet of JAS_200's guard tower
+    /// filled the view of the meeting).
+    photo_at: f32,
     /// Since when the companion has kept the player, dry, from going after
     /// the foes with the machete.
     dry_leashed: Option<f32>,
@@ -1511,6 +1521,7 @@ impl StoryHost {
             spotted: None,
             ai_seen: Default::default(),
             creeping: false,
+            photo_at: f32::NEG_INFINITY,
             dry_leashed: None,
             leash_let_go: None,
             fatal: fatal_learned(),
@@ -3219,7 +3230,7 @@ fn run_story(
     // (Where being seen or shooting first failed the objective, crouched,
     // as a player creeping through would be; up again once it's another.)
     if gameplay && std::env::var_os("FC3_STORY_AUTOPILOT").is_some() {
-        let creep = host.fatal.contains(&(PROVOKE, PROVOKE_EVENT.to_string())) && !p.swimming && !p.driving;
+        let creep = host.fatal.contains(&(PROVOKE, PROVOKE_EVENT.to_string())) && !p.swimming && !p.driving && now - host.photo_at > 1.0;
         if creep && !p.crouching {
             scripted.stance = Some(true);
         } else if !creep && host.creeping {
@@ -3256,6 +3267,10 @@ fn run_story(
         && (!p.spawning || host.quiet > autopilot_delay + SPAWN_WAIT)
         && !host.autopilot_held()
         && crafting.still_wanted(host.story.watched_loot_filters(), &progress.loot).is_empty()
+        // (A picture a running mission waits for, the camera in hand, first:
+        // JAS_200's meeting, failed by the triggers either way out of the
+        // camp, was walked out of as the camera came up.)
+        && !(scripted.has_camera() && host.quiet < PHOTOS_FIRST_FOR && !host.story.awaited_discoveries_of(&host.story.missions_running()).is_empty())
     {
         let graph = std::env::var("FC3_STORY_AUTOPILOT_GRAPH").ok();
         // The missions running go first (CIT_020 holds the player on its
@@ -6979,13 +6994,22 @@ struct PhotoStand {
     /// Stands that gave no photo (JAS_200's meeting, seen from a bridge
     /// beside it at first and then not: its people came between).
     tried: Vec<Vec3>,
+    /// When the player last stood up or crouched for a view of it.
+    flipped: f32,
 }
+
+/// How long (s) the camera stays up at a thing out of view before the
+/// player crouches or stands for another look.
+const PHOTO_FLIP_EVERY: f32 = 2.0;
 
 /// How long the camera is held up at a thing from one stand before another.
 const PHOTO_PATIENCE: f32 = 6.0;
 /// As long where a script holds the player at the camera (the one to
 /// photograph on his way there).
 const HELD_PHOTO_PATIENCE: f32 = 60.0;
+/// How long (s of quiet) a picture a running mission waits for holds the
+/// autopilot's other steps back.
+const PHOTOS_FIRST_FOR: f32 = 45.0;
 
 const TAIL_NEAR: f32 = 8.0;
 const TAIL_FAR: f32 = 30.0;
@@ -7001,7 +7025,7 @@ fn autopilot_loot(
     cinema: Res<crate::cinema::Cinema>,
     qtes: Res<crate::qte::Qtes>,
     busy: Res<crate::fp::HandsBusy>,
-    scripted: Res<ScriptedPlayer>,
+    mut scripted: ResMut<ScriptedPlayer>,
     catalog: Res<crate::progression::LootCatalog>,
     progress: Res<crate::progression::Progress>,
     (heights, stims, fires, startled, mut chased, helis): (
@@ -7037,7 +7061,7 @@ fn autopilot_loot(
         mut kept_clear,
         mut far_pickups,
         taken,
-        placed,
+        (placed, thing_models),
         spatial,
         mut photo_stand,
         mut hunting,
@@ -7072,9 +7096,10 @@ fn autopilot_loot(
         Local<f32>,
         // Awaited pickups gone to from afar, so that they stream in.
         Local<std::collections::HashSet<u64>>,
-        // What the camera has taken in, and things placed in the world.
+        // What the camera has taken in, and things placed in the world (and
+        // their models).
         Res<crate::stealth::CameraTargets>,
-        Query<(&crate::objects::PlacedId, &GlobalTransform)>,
+        (Query<(&crate::objects::PlacedId, &GlobalTransform, Option<&crate::objects::WorldObject>)>, Res<Assets<crate::cache_assets::Fc3Model>>),
         avian3d::prelude::SpatialQuery,
         Local<PhotoStand>,
         // The quarry being hunted, and since when.
@@ -7949,7 +7974,7 @@ fn autopilot_loot(
             // him.)
             let filter = avian3d::prelude::SpatialQueryFilter::from_excluded_entities(sight);
             let meets = Dir3::new(aim).ok().and_then(|d| spatial.cast_ray(eye, d, aim.length() + 2.0, true, &filter)).map(|h| {
-                let name = placed.get(h.entity).ok().and_then(|(id, _)| host.story.data().name_of(id.0).map(str::to_string));
+                let name = placed.get(h.entity).ok().and_then(|(id, _, _)| host.story.data().name_of(id.0).map(str::to_string));
                 (h.entity, name, aim.length() - h.distance)
             });
             info!(
@@ -8412,7 +8437,7 @@ fn autopilot_loot(
                 photos
                     .iter()
                     .filter_map(|id| {
-                        let live = placed.iter().find(|(p, _)| p.0 == *id).map(|(_, gt)| gt.translation());
+                        let live = placed.iter().find(|(p, _, _)| p.0 == *id).map(|(_, gt, _)| gt.translation());
                         live.or_else(|| data.entities.get(id).map(|e| to_bevy(e.pos))).map(|at| (*id, 0.1, at))
                     })
                     .min_by(by_distance)
@@ -8429,16 +8454,26 @@ fn autopilot_loot(
             // not off the catwalk's edge, down in the canyon under it).
             if !npcs.iter().any(|q| q.4.id == id) {
                 let filter = avian3d::prelude::SpatialQueryFilter::from_excluded_entities(sight);
-                let aim = spot + Vec3::Y * rise;
+                // (Its look points as the camera has them, in the world: the
+                // middle of its model, of its top, its origin.)
+                let looks = placed
+                    .iter()
+                    .find(|(p, _, _)| p.0 == id)
+                    .map(|(_, gt, obj)| crate::stealth::thing_points(gt, obj.and_then(|o| thing_models.get(&o.model))))
+                    .unwrap_or([spot + Vec3::Y * rise; 3]);
                 // (Not steeply up or down at it: the view's pitch has its
                 // limits.)
-                let sees = |eye: Vec3, reach: f32| {
-                    let to = aim - eye;
-                    let dist = to.length();
-                    to.y.abs() < to.with_y(0.0).length() * 1.7
-                        && dist < reach
-                        && Dir3::new(to).is_ok_and(|dir| spatial.cast_ray(eye, dir, dist, true, &filter).is_none_or(|hit| hit.distance > dist - 1.0))
+                let visible = |eye: Vec3, reach: f32| {
+                    looks.iter().copied().find(|aim| {
+                        let to = *aim - eye;
+                        let dist = to.length();
+                        to.y.abs() < to.with_y(0.0).length() * 1.7
+                            && dist < reach
+                            && Dir3::new(to)
+                                .is_ok_and(|dir| spatial.cast_ray(eye, dir, dist, true, &filter).is_none_or(|hit| hit.distance > dist - crate::stealth::THING_SEEN_NEAR))
+                    })
                 };
+                let sees = |eye: Vec3, reach: f32| visible(eye, reach).is_some();
                 // (Where a script holds the player at the camera, from there,
                 // the camera on him till he comes into its reach: WIL_050's
                 // vantage point over the convoy, left for a spot by Oliver,
@@ -8467,7 +8502,7 @@ fn autopilot_loot(
                     info!("story autopilot: photo stand {:?}", stand.map(to_dunia));
                     photo_stand.at = stand.map(|feet| (id, feet, 0, 0.0));
                 }
-                let PhotoStand { at: stand, tried } = &mut *photo_stand;
+                let PhotoStand { at: stand, tried, flipped } = &mut *photo_stand;
                 if let Some((_, feet, tries, held)) = stand.as_mut() {
                     if feet_now.distance(*feet) > 2.0 && *tries < 2 {
                         *tries += 1;
@@ -8475,19 +8510,35 @@ fn autopilot_loot(
                         host.reset_quiet();
                         return;
                     }
-                    // (No photo from there after a while: another stand.)
+                    let eye = at.translation + Vec3::Y * (player.eye - crate::player::HALF_HEIGHT);
+                    // (At whichever of its look points shows from here; with
+                    // none, up or down, a while each: crouched, the parapet
+                    // of JAS_200's guard tower filled the view of the
+                    // meeting, and standing, a scaffold's planks did from
+                    // under them.)
+                    let shown = visible(eye, f32::MAX);
+                    let now = time.elapsed_secs();
+                    // (No photo from there after a while: another stand. Soon,
+                    // where a script holds him too, when it can't be seen.)
                     *held += time.delta_secs();
-                    if *held > if held_here { HELD_PHOTO_PATIENCE } else { PHOTO_PATIENCE } {
+                    let patience = if held_here && shown.is_some() { HELD_PHOTO_PATIENCE } else { PHOTO_PATIENCE + PHOTO_FLIP_EVERY * 2.0 };
+                    if *held > patience {
                         info!("story autopilot: no photo from {:?}; another stand", to_dunia(*feet));
                         tried.push(*feet);
                         *stand = None;
                         return;
                     }
-                    let eye = at.translation + Vec3::Y * (player.eye - crate::player::HALF_HEIGHT);
+                    if shown.is_none() && scripted.stance.is_none() && now - *flipped > PHOTO_FLIP_EVERY {
+                        *flipped = now;
+                        scripted.stance = Some(!player.crouching);
+                    }
+                    let aim = shown.unwrap_or(looks[0]);
                     let to = aim - eye;
                     player.yaw = (-to.x).atan2(-to.z);
                     player.pitch = to.y.atan2(Vec2::new(to.x, to.z).length().max(0.3));
                     actions.hold(crate::controls::Action::Tag);
+                    // (Kept as it is meanwhile: no creeping.)
+                    host.photo_at = now;
                     return;
                 }
             }

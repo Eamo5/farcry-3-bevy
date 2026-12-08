@@ -308,7 +308,7 @@ pub enum Command {
     },
 }
 
-struct Pack(ScriptPack);
+struct Pack(Rc<ScriptPack>);
 
 /// The graphs of mission zones placed without one (their Domino component's
 /// script path left empty): the block's own graph where its mission keeps
@@ -366,6 +366,10 @@ pub struct Story {
     /// The entities whose graphs start as they load (`hidStartOnLoad`,
     /// not by an owner): found once, not every half second.
     start_on_load: Vec<u64>,
+    /// The graphs' scripts (for `death_fails`), and what it found of each
+    /// health listener (by its box).
+    pack: Rc<ScriptPack>,
+    death_fails: RefCell<HashMap<usize, bool>>,
 }
 
 impl Story {
@@ -396,12 +400,25 @@ impl Story {
             })
             .map(|e| e.id)
             .collect();
-        let domino = Domino::new(Pack(pack)).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let pack = Rc::new(pack);
+        let domino = Domino::new(Pack(pack.clone())).map_err(|e| anyhow::anyhow!("{e}"))?;
         let core = Rc::new(RefCell::new(Core::new(Rc::new(data))));
         core.borrow_mut().zone_scripts = zone_scripts;
         natives::register(&domino, &core).map_err(|e| anyhow::anyhow!("{e}"))?;
         domino.lua().load(include_str!("glue.lua")).set_name("glue").exec().map_err(|e| anyhow::anyhow!("{e}"))?;
-        Ok(Story { domino, core, instances: HashMap::new(), loaded_scripts: HashSet::new(), held_scripts: HashSet::new(), errors: 0, collectibles, collected: HashSet::new(), start_on_load })
+        Ok(Story {
+            domino,
+            core,
+            instances: HashMap::new(),
+            loaded_scripts: HashSet::new(),
+            held_scripts: HashSet::new(),
+            errors: 0,
+            collectibles,
+            collected: HashSet::new(),
+            start_on_load,
+            pack,
+            death_fails: RefCell::default(),
+        })
     }
 
     pub fn data(&self) -> Rc<StoryData> {
@@ -1952,6 +1969,9 @@ impl Story {
         groups.into_iter().flat_map(|g| c.groups(&values::Text(g))).filter(|&id| c.is_loaded(id) && !c.dead.contains(&id)).collect()
     }
 
+    /// The characters blocks wait to see dead (counted down, or watched by
+    /// a health listener whose death doesn't fail the mission:
+    /// `death_fails`).
     pub fn counted_members(&self) -> std::collections::HashSet<u64> {
         let c = self.core.borrow();
         let groups: std::collections::BTreeSet<_> = c
@@ -1959,7 +1979,7 @@ impl Story {
             .values()
             .filter_map(|l| match &l.on {
                 Listen::Group(g, event)
-                    if event == "CCounterEvent" || counts_down(event, &l.callback.target) =>
+                    if (event == "CCounterEvent" || counts_down(event, &l.callback.target)) && !self.death_fails(&l.callback.target) =>
                 {
                     Some(g.clone())
                 }
@@ -1977,11 +1997,38 @@ impl Story {
         c.listeners
             .values()
             .filter_map(|l| match &l.on {
-                Listen::Group(g, event) if event == "CCounterEvent" || counts_down(event, &l.callback.target) => g.parse::<u64>().ok(),
+                Listen::Group(g, event) if (event == "CCounterEvent" || counts_down(event, &l.callback.target)) && !self.death_fails(&l.callback.target) => {
+                    g.parse::<u64>().ok()
+                }
                 _ => None,
             })
             .filter(|&id| id != PLAYER && c.is_loaded(id) && !c.dead.contains(&id))
             .collect()
+    }
+
+    /// Whether the death a health listener hears fails the mission: its
+    /// `Killed` output, followed through its graph's functions, comes to a
+    /// block's `Fail()`. JAS_200_B20E watches the pirates' visitor by
+    /// himself, his death failing the meeting (by way of the music's stop
+    /// and his removal), where the next block counts the same man down to
+    /// be killed; the autopilot went after his 4x4 as he drove in.
+    fn death_fails(&self, target: &Table) -> bool {
+        let key = target.to_pointer() as usize;
+        if let Some(&known) = self.death_fails.borrow().get(&key) {
+            return known;
+        }
+        let found = self.trace_death(target).unwrap_or(false);
+        self.death_fails.borrow_mut().insert(key, found);
+        found
+    }
+
+    fn trace_death(&self, target: &Table) -> Option<bool> {
+        let killed = target.get::<mlua::Function>("Killed").ok()?.to_pointer();
+        let graph = target.get::<Table>("_graph").ok()?;
+        let path = graph.get::<Table>("_type").and_then(|t| t.get::<String>("_path")).ok()?;
+        let bodies = graph_functions(&self.pack.get(&path)?);
+        let start = bodies.keys().find(|name| graph.get::<mlua::Function>(name.as_str()).is_ok_and(|f| f.to_pointer() == killed))?;
+        Some(reaches_fail(&bodies, start))
     }
 
     /// The groups blocks count down, each with its members still alive
@@ -2078,6 +2125,22 @@ impl Story {
             .values()
             .filter_map(|l| match &l.on {
                 Listen::Entity(id, e) if e == "Entity_Discovered" || e == "Entity_Tagged" => Some(*id),
+                _ => None,
+            })
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// As `awaited_discoveries`, those of these missions' scripts.
+    pub fn awaited_discoveries_of(&self, missions: &[String]) -> Vec<u64> {
+        let c = self.core.borrow();
+        let mut out: Vec<u64> = c
+            .listeners
+            .values()
+            .filter_map(|l| match &l.on {
+                Listen::Entity(id, e) if (e == "Entity_Discovered" || e == "Entity_Tagged") && of_missions(&c, &l.callback.target, missions) => Some(*id),
                 _ => None,
             })
             .collect();
@@ -2589,6 +2652,93 @@ fn counts_down(event: &str, target: &Table) -> bool {
     event == "CGroupSizeEvent" || (event == "CGroupCombatEvent" && waits_for_dead(target)) || (event == "Die" && !in_graph(target, "fail"))
 }
 
+/// A compiled graph's functions (`function export:<name>(...)` to the
+/// `end;` closing it at a line's start), their bodies by name.
+fn graph_functions(text: &str) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let mut current: Option<(String, String)> = None;
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("function export:") {
+            current = Some((rest.split('(').next().unwrap_or_default().to_string(), String::new()));
+            continue;
+        }
+        let Some((name, body)) = current.as_mut() else { continue };
+        if line.starts_with("end") {
+            out.insert(std::mem::take(name), std::mem::take(body));
+            current = None;
+        } else {
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    out
+}
+
+/// Whether a graph's function comes to a block's `Fail()`: in its own body,
+/// or in one it hands on to (`self.f_<n>_<out>` wired up as a box's
+/// callback, `self:en_<n>()` called, the outputs of a system box it passes
+/// on through with `In`: JAS_200_B35's once-only gate), but not through
+/// the boxes' other outputs (a killing that stops a timer whose end fails
+/// the mission doesn't fail it).
+fn reaches_fail(bodies: &HashMap<String, String>, start: &str) -> bool {
+    let wiring = box_wiring(bodies.get("Init").map_or("", String::as_str));
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut todo = vec![start];
+    while let Some(name) = todo.pop() {
+        if !seen.insert(name) || seen.len() > 128 {
+            continue;
+        }
+        let Some(body) = bodies.get(name) else { continue };
+        if body.contains(":Fail()") {
+            return true;
+        }
+        for (at, _) in body.match_indices("self") {
+            let rest = &body[at + 4..];
+            let Some(rest) = rest.strip_prefix('.').or_else(|| rest.strip_prefix(':')) else { continue };
+            let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(rest.len());
+            if let Some((next, _)) = bodies.get_key_value(&rest[..end]) {
+                todo.push(next);
+            }
+        }
+        let mut current: Option<&str> = None;
+        for line in body.lines().map(str::trim) {
+            if let Some(index) = line.strip_prefix("l0 = self[").and_then(|r| r.strip_suffix("];")) {
+                current = Some(index);
+            } else if line.starts_with("l0 = ") {
+                current = None;
+            } else if line.starts_with("l0:In(") {
+                let Some((path, outs)) = current.and_then(|i| wiring.get(i)) else { continue };
+                if path.to_ascii_lowercase().starts_with("domino/system/") {
+                    todo.extend(outs.iter().filter_map(|o| bodies.get_key_value(o.as_str()).map(|(k, _)| k.as_str())));
+                }
+            }
+        }
+    }
+    false
+}
+
+/// A graph's boxes (`self[<n>]`, by `n`) as its `Init` makes them: each
+/// one's script, and the graph's functions wired to its outputs.
+fn box_wiring(init: &str) -> HashMap<&str, (&str, Vec<String>)> {
+    let mut out: HashMap<&str, (&str, Vec<String>)> = HashMap::new();
+    let mut current: Option<&str> = None;
+    for line in init.lines().map(str::trim) {
+        if let Some((index, rest)) = line.strip_prefix("self[").and_then(|r| r.split_once("] = cbox:CreateBox(\"")) {
+            out.insert(index, (rest.split('"').next().unwrap_or_default(), Vec::new()));
+            current = Some(index);
+        } else if let Some(index) = line.strip_prefix("l0 = self[").and_then(|r| r.strip_suffix("];")) {
+            current = Some(index);
+        } else if let (Some(index), Some((_, f))) = (current, line.split_once("= self.")) {
+            if line.starts_with("l0.") {
+                if let Some(entry) = out.get_mut(index) {
+                    entry.1.push(f.trim_end_matches(';').to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The activities' graphs (`in_graph`): the races', the shooting gallery's,
 /// the knife throwing's, poker's.
 const ACTIVITIES: &str = "fc3_activities/racechallenge/|fc3_activities/shootingchallenge/|fc3_activities/knifethrow/|fc3_activities/poker/";
@@ -2630,6 +2780,59 @@ mod tests {
 
     /// A story opened again from a checkpoint spawns under ids past the one
     /// it replaces, never under one the world still keeps for the other's.
+    #[test]
+    fn a_death_fails_the_mission_through_the_callbacks_it_wires_not_through_other_outputs() {
+        let graph = "\
+function export:Init(cbox)
+    self[9] = cbox:CreateBox(\"Domino/System/Delay_v4.lua\");
+    l0 = self[9];
+    l0.TimeElapsed = self.f_9_TimeElapsed;
+    self[4] = cbox:CreateBox(\"Domino/System/OnceOnly_v3.lua\");
+    l0 = self[4];
+    l0.Out[0] = self.f_2_Stopped;
+end;
+
+function export:f_4_Killed()
+    l0 = self[4];
+    l0:In(0);
+end;
+
+function export:f_1_Killed()
+    self = self._graph;
+    self:en_2();
+    l0:Stop();
+end;
+
+function export:en_2()
+    l0.Stopped = self.f_2_Stopped;
+end;
+
+function export:f_2_Stopped()
+    l0 = self[5];
+    l0.Reload = true;
+    l0:Fail();
+end;
+
+function export:f_3_Killed()
+    l0 = self[9];
+    l0:Stop();
+    l0 = self[6];
+    l0:Complete();
+end;
+
+function export:f_9_TimeElapsed()
+    l0 = self[5];
+    l0:Fail();
+end;
+";
+        let bodies = graph_functions(graph);
+        assert_eq!(bodies.len(), 7);
+        assert!(reaches_fail(&bodies, "f_1_Killed"));
+        assert!(!reaches_fail(&bodies, "f_3_Killed"));
+        // (Through a once-only gate's output.)
+        assert!(reaches_fail(&bodies, "f_4_Killed"));
+    }
+
     #[test]
     fn a_story_opened_again_spawns_past_the_last_ones_ids() {
         let spawn = |s: &Story| s.domino().lua().load(r#"return SpawnEntityFromArchetype("1", 0, 0, 0, 0, 0, 0)"#).eval::<String>().unwrap().parse::<u64>().unwrap();
@@ -2835,6 +3038,22 @@ mod tests {
         assert_eq!(levels.iter().map(|l| l.0).collect::<Vec<_>>(), [1428, 3678]);
         assert!((levels[0].1 - 201.473).abs() < 1e-3 && (levels[1].1 - 139.0).abs() < 1e-3);
         assert_eq!(story.errors(), 0);
+    }
+
+    /// JAS_200_B20E's visitor, watched by himself: his death fails the
+    /// meeting (by way of the music's stop and his removal).
+    #[test]
+    #[ignore = "requires FC3_TEST_CACHE pointing at converted installed-game assets"]
+    fn installed_jas_200_visitors_death_fails_the_meeting() {
+        let cache = std::path::PathBuf::from(std::env::var("FC3_TEST_CACHE").expect("set FC3_TEST_CACHE"));
+        let pack = ScriptPack::from_bytes(&std::fs::read(cache.join(DOMINO_PACK_REL)).unwrap()).unwrap();
+        let text = pack.get("Domino/user/fc3/FC3_MainMissions/JAS_200/JAS_200_B20E/JAS_200_B20E.JAS_200_B20E.lua").unwrap();
+        let bodies = graph_functions(&text);
+        assert!(reaches_fail(&bodies, "f_18_Killed"));
+        assert!(!reaches_fail(&bodies, "f_13_Acknowledged"));
+        // (B35's, through its once-only gate.)
+        let text = pack.get("Domino/user/fc3/FC3_MainMissions/JAS_200/JAS_200_B35/JAS_200_B35.JAS_200_B35.lua").unwrap();
+        assert!(reaches_fail(&graph_functions(&text), "f_10_Killed"));
     }
 
     #[test]

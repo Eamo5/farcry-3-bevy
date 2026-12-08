@@ -62,7 +62,7 @@ impl Plugin for VehiclesPlugin {
                 )
                     .run_if(in_state(crate::menu::GameState::Playing)),
             )
-            .add_systems(FixedUpdate, (crate::vehicle_paths::drive_paths, drive).chain())
+            .add_systems(FixedUpdate, (crate::vehicle_paths::drive_paths, drive, hold_set_down).chain())
             .add_message::<StrayHit>()
             .add_message::<PlaceVehicle>()
             .add_systems(Update, place_vehicles.run_if(in_state(crate::menu::GameState::Playing)))
@@ -1815,6 +1815,48 @@ fn autopilot_drive(
 /// The longest the autopilot holds a vehicle it set down for the ground
 /// under it to come in.
 const GROUND_WAIT: f32 = 15.0;
+
+/// A land vehicle a script moved (`TeleportEntity`), held where it was put
+/// until the ground under it has its collider (`GROUND_WAIT` at most): put
+/// on the mining camp's road just after a checkpoint loaded, before the
+/// ledge it stands on was in, JAS_200's pirates' 4x4 fell into the river
+/// and never came to the meeting.
+#[derive(Component)]
+pub(crate) struct SetDown {
+    pub at: Transform,
+    pub since: f32,
+}
+
+fn hold_set_down(
+    time: Res<Time>,
+    spatial: SpatialQuery,
+    mut vehicles: Query<(Entity, &mut SetDown, &mut Transform, &mut LinearVelocity, &mut AngularVelocity, &Vehicle)>,
+    (colliders, bodies): (Query<&ColliderOf>, Query<&RigidBody>),
+    mut commands: Commands,
+) {
+    for (e, mut held, mut t, mut linear, mut angular, v) in &mut vehicles {
+        if v.kind() == Kind::Boat {
+            commands.entity(e).remove::<SetDown>();
+            continue;
+        }
+        held.since += time.delta_secs();
+        // (The world's own ground, the terrain or a static thing: not the
+        // men seated in it, whom the look down met first.)
+        let ground = |c: Entity| bodies.get(colliders.get(c).map_or(c, |o| o.body)).is_ok_and(|b| *b == RigidBody::Static);
+        let found = spatial.cast_ray_predicate(held.at.translation + Vec3::Y * 1.5, Dir3::NEG_Y, 6.0, true, &SpatialQueryFilter::default(), &ground).is_some();
+        if found || held.since > GROUND_WAIT {
+            if held.since > 0.5 {
+                debug!("vehicle {}: set down after {:.1} s held for the ground", v.spawn_id, held.since);
+            }
+            commands.entity(e).remove::<SetDown>();
+            continue;
+        }
+        t.translation = held.at.translation;
+        t.rotation = held.at.rotation;
+        linear.0 = Vec3::ZERO;
+        angular.0 = Vec3::ZERO;
+    }
+}
 
 /// Explicit test-only dismount: wait for the authored leave listener and
 /// enabled exit, then press normal Interact. Never inject a stand-up callback.

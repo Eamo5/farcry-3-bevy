@@ -5888,6 +5888,49 @@ start, its crew seated, then driven along its way), and being seen fails it.
   And the rocket did no harm (see physics.md: a blast and the hull it hits).
   B40 completed, the boss dead in his 4x4.
 
+* **His death fails the meeting.** In the fourth campaign line the
+  autopilot went after the visitor's jeep again as it drove in (B20E and
+  B35 watch the visitor by himself, his death failing the mission by way
+  of the music's stop and his removal, and B35's through a once-only
+  gate), and wandered off through the camp's fail triggers while the
+  arrival waited. Whether a health listener's death fails the mission is
+  now read from its graph (`Story::death_fails`): its `Killed` output is
+  followed through the graph's functions (the callbacks its bodies wire
+  up, the `en_` helpers they call, the outputs of a system box they pass
+  on through with `In`) to a box's `Fail()`, and such a character is
+  neither counted down nor watched to be killed. A timer a killing stops
+  isn't followed (its end failing the mission doesn't make the killing
+  fail it). Of the main missions' 60 health listeners on `Killed`, the 14
+  read so are JAS_200's on the visitor and those on allies to be kept
+  alive (HOY_010's Sam, JAS_080's Dennis among them).
+
+* **The jeep set down on the road.** Moved to its start just after a
+  checkpoint loaded, before the ground there was in, the jeep fell into
+  the river under the road, and the meeting never began. A land vehicle a
+  script moves is now held where it was put until a static collider is
+  under it (`vehicles::SetDown`, 15 s at most); the look down meets only
+  the world's own ground, not the men already seated in it.
+
+* **Pictures first.** The photo step and the trigger step both waited for
+  6 s of quiet, and the trigger step went first, out of the camp through
+  a trigger that fails the meeting. While a running mission waits for a
+  picture and the player has the camera, the other steps wait (45 s at
+  most, `PHOTOS_FIRST_FOR`).
+
+* **Seeing the rail.** From the guard tower the scripts left the player
+  in, the crouched autopilot's camera met the tower's parapet; standing,
+  from the scaffold by the river, the planks over it; from beside the
+  bridge, the bridge's own sides, hiding the rail's origin at deck level.
+  The camera now looks at a placed thing's middle, the middle of its top
+  and its origin (`stealth::thing_points`, from its model's bounds), any
+  of them in view counting, and what it meets up to 3.5 m short of one
+  still lets it be seen (`THING_SEEN_NEAR`: its own other parts, the men
+  at it). The autopilot aims at whichever shows, crouches or stands for
+  another look every 2 s when none does (`PHOTO_FLIP_EVERY`, kept from
+  creeping meanwhile), and leaves a stand it can't see from after 10 s even
+  where a script holds the player. From the checkpoint before the jeep's
+  arrival, B20E, B30, B35 and B40 completed.
+
 ## SAM_015: the fuel depot
 
 SAM_015 has the player drive into a fuel depot with Sam and plant bombs in
