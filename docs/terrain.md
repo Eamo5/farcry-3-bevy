@@ -58,6 +58,10 @@ made large from the start (`FC3_MESH_SLAB_MB=96,512`), which is suggestive
 and no more. Ruled out: the original terrain shader (tiles beyond its reach
 go too), pipelines still compiling, and how long the terrain's frame took to
 write. A tile's index list has its surface first and its skirts last.
+`FC3_MESH_CHECK=<secs>` reads the mesh buffers back from the GPU that long
+after the first mesh and names each mesh whose data there isn't what was sent:
+in 19 more runs with it on the ground was never missing and nothing differed,
+so what it says of a bad run is still to be seen.
 
 The world also has 42 `CZoneLogicRegion` shapes that scale the distances
 detail changes (`LodScale...`) and vanishes at (`KillLodScale...`), a value
