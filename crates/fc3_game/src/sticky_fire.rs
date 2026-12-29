@@ -56,7 +56,17 @@ struct Fire {
 }
 
 #[derive(Resource, Default)]
-struct Burning(Vec<Fire>);
+pub struct Burning(Vec<Fire>);
+
+impl Burning {
+    /// Every one out (back at a checkpoint): past its life, it sets no more
+    /// fire, and goes with its effect.
+    pub fn put_out(&mut self) {
+        for f in &mut self.0 {
+            f.age = f32::MAX;
+        }
+    }
+}
 
 /// How often (s) a sticky fire sets fire about it.
 const STIM_EVERY: f32 = 0.5;
@@ -128,4 +138,34 @@ fn burn(
         }
         on
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Put out at a checkpoint, a sticky fire sets no more fire about it and
+    /// goes, its effect with it.
+    #[test]
+    fn a_checkpoint_puts_sticky_fires_out() {
+        let mut app = App::new();
+        app.init_resource::<Time>().init_resource::<Burning>().add_message::<StickyFire>().add_message::<Ignite>();
+        app.insert_resource(Profiles { list: vec![StickyProfile { alive: 60.0, ..default() }], ..default() });
+        app.add_systems(Update, burn);
+        let effect = app.world_mut().spawn_empty().id();
+        let fire = Fire { at: Vec3::ZERO, profile: 0, effect: Some((effect, "fire")), age: 0.0, life: 60.0, next: 0.0, instigator: None };
+        app.world_mut().resource_mut::<Burning>().0.push(fire);
+        app.update();
+        assert_eq!(app.world().resource::<Burning>().0.len(), 1);
+        assert_eq!(app.world().resource::<Messages<Ignite>>().len(), 1);
+
+        let mut burning = app.world_mut().resource_mut::<Burning>();
+        burning.0[0].next = 0.0;
+        burning.put_out();
+        app.world_mut().resource_mut::<Messages<Ignite>>().clear();
+        app.update();
+        assert!(app.world().resource::<Burning>().0.is_empty());
+        assert!(app.world().resource::<Messages<Ignite>>().is_empty());
+        assert!(app.world().get_entity(effect).is_err());
+    }
 }

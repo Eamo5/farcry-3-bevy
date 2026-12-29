@@ -4373,6 +4373,11 @@ needed more of it:
   (`Fires::put_out`), makes each region burnable again
   (`Regions::back_to_checkpoint`; those the save has as burnt are kept so)
   and brings back the plants burnt away, which are hidden rather than gone.
+  Three more things outlived a reload and no longer do: a molotov's or
+  flamethrower's sticky fire (`sticky_fire::Burning::put_out`; it would have
+  lit the ground again), an alarm box switched off or sounding
+  (`StoryAlarms::reset`), and a syringe at work, which the save had given
+  back as well (`Boosts::reset`).
 * **The drug boat.** B30 sets up the pirates' boat with a
   `VehicleDamageListener`, and B40 ("Destroy the boat") is done once it
   burns (`bDrugBoatDestroyed`); it sails off along its path as B40 starts.

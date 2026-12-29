@@ -64,6 +64,13 @@ pub struct StoryAlarms {
 }
 
 impl StoryAlarms {
+    /// Back at a checkpoint: every box quiet and working, none run for (the
+    /// scripts switch again those they had by then).
+    pub fn reset(&mut self) {
+        self.state.clear();
+        self.runner.clear();
+    }
+
     fn idle(&self, id: u64) -> bool {
         self.state.get(&id).is_none_or(|s| *s == State::Idle)
     }
@@ -285,6 +292,20 @@ fn autopilot_alarms(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Back at a checkpoint a box switched off or sounding since is quiet
+    /// and works again; where the boxes are is kept.
+    #[test]
+    fn a_checkpoint_quiets_and_mends_the_boxes() {
+        let mut alarms = StoryAlarms { known: Some(vec![(1, Vec3::ZERO), (2, Vec3::ONE)]), ..default() };
+        alarms.state.insert(1, State::Disabled);
+        alarms.state.insert(2, State::Active(10));
+        alarms.runner.insert(2, Entity::PLACEHOLDER);
+        assert!(!alarms.idle(1) && !alarms.idle(2));
+        alarms.reset();
+        assert!(alarms.idle(1) && alarms.idle(2) && alarms.runner.is_empty());
+        assert_eq!(alarms.known.as_ref().map(Vec::len), Some(2));
+    }
 
     /// A box is in reach standing beside it on its own level, not from a
     /// few steps off or a floor above.

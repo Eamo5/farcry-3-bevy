@@ -2645,7 +2645,7 @@ fn run_story(
             (poker, minigame, mut races, mut trials, outposts, mut scripted_map, mut fp, mut glows, startled, mut metas, mut world_state),
             detection,
             mut env_overrides,
-            (mut fires, mut burnable),
+            (mut fires, mut burnable, mut sticky, mut alarms, mut boosts),
         ),
     ): (
         MessageWriter<crate::progression::XpGain>,
@@ -2687,7 +2687,13 @@ fn run_story(
             ),
             Res<crate::stealth::Detection>,
             ResMut<crate::sky::EnvOverrides>,
-            (ResMut<crate::fire::Fires>, ResMut<crate::fire::Regions>),
+            (
+                ResMut<crate::fire::Fires>,
+                ResMut<crate::fire::Regions>,
+                ResMut<crate::sticky_fire::Burning>,
+                ResMut<crate::story_alarms::StoryAlarms>,
+                ResMut<crate::syringes::Boosts>,
+            ),
         ),
     ),
 ) {
@@ -2883,7 +2889,11 @@ fn run_story(
             qtes.reset();
             stims.reset();
             fires.put_out();
+            sticky.put_out();
             burnable.back_to_checkpoint();
+            host.alarm_sets.clear();
+            alarms.reset();
+            boosts.reset();
             pawn_anims.reset();
             action_maps.reset();
             trees.reset();

@@ -180,6 +180,12 @@ pub struct Boosts {
 }
 
 impl Boosts {
+    /// Back at a checkpoint: nothing injected since still works (the save
+    /// gives the syringes back). How long they last is the skills' to say.
+    pub fn reset(&mut self) {
+        *self = Boosts { extend: self.extend, ..default() };
+    }
+
     pub fn active(&self, s: Syringe) -> bool {
         self.left.get(&s).is_some_and(|t| *t > 0.0)
     }
@@ -435,6 +441,18 @@ fn hunter_marks(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Back at a checkpoint no syringe is still at work, but the skill that
+    /// stretches them is kept.
+    #[test]
+    fn a_checkpoint_ends_the_syringes() {
+        let mut boosts = Boosts { extend: 1.5, extra_health: 200.0, full_heal: true, animal_damage: 0.5, ..default() };
+        boosts.left.insert(Syringe::Fireproof, 30.0);
+        assert!(boosts.active(Syringe::Fireproof));
+        boosts.reset();
+        assert!(!boosts.active(Syringe::Fireproof) && !boosts.full_heal);
+        assert_eq!((boosts.extra_health, boosts.animal_damage, boosts.extend), (0.0, 0.0, 1.5));
+    }
 
     #[test]
     fn plants_from_pickup_names() {
