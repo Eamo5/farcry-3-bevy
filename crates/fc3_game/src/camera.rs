@@ -365,7 +365,8 @@ type DrawnAs<'a> = (
     &'a GlobalTransform,
 );
 
-/// `FC3_HITCH`: for each frame over 25 ms, where the main thread's time went
+/// `FC3_HITCH`: every 5 s an ordinary frame's stretches (their middle
+/// figures), and for each frame over 25 ms, where the main thread's time went
 /// (named stretches of the schedules, the physics loop summed over its
 /// steps) and what came in with it: entities spawned (by objects and
 /// vegetation), images and meshes added. A frame's length is only known at
@@ -513,6 +514,8 @@ struct HitchState {
     entities: usize,
     /// The last frame's report.
     last: Option<String>,
+    /// Each frame's stretches, and its length (ms), since the last summary.
+    frames: Vec<([f32; STRETCHES], f32)>,
 }
 
 fn hitch_log(
@@ -538,6 +541,20 @@ fn hitch_log(
     use std::sync::atomic::Ordering::Relaxed;
     let (objects, vegetation) = (SPAWNED_OBJECTS.swap(0, Relaxed), SPAWNED_VEGETATION.swap(0, Relaxed));
     let total: f32 = hitch.spent.iter().sum();
+    // (Every 5 s an ordinary frame: the middle figure of each stretch, of
+    // their sum and of the frame's length; what the last has over the sum
+    // the main thread waited.)
+    state.frames.push((hitch.spent, time.delta_secs() * 1000.0));
+    if state.frames.iter().map(|f| f.1).sum::<f32>() >= 5000.0 {
+        let frames = std::mem::take(&mut state.frames);
+        let mid = |of: &dyn Fn(&([f32; STRETCHES], f32)) -> f32| {
+            let mut v: Vec<f32> = frames.iter().map(of).collect();
+            v.sort_by(f32::total_cmp);
+            v[v.len() / 2]
+        };
+        let parts: Vec<String> = STRETCH_NAMES.iter().enumerate().map(|(k, n)| format!("{n} {:.1}", mid(&|f| f.0[k]))).collect();
+        info!("ordinary frame: {:.1} ms, main thread {:.1} ({}) of {} frames", mid(&|f| f.1), mid(&|f| f.0.iter().sum()), parts.join(", "), frames.len());
+    }
     let parts: Vec<String> = STRETCH_NAMES.iter().zip(hitch.spent).filter(|(_, t)| *t >= 1.0).map(|(n, t)| format!("{n} {t:.1}")).collect();
     state.last = Some(format!(
         "main thread {total:.1} ms ({}; {} physics steps: broad {:.1}, narrow {:.1}, solver {:.1}, trees {:.1}) | entities {spawned:+} (objects {objects}, vegetation {vegetation}) | images +{new_images} | meshes +{new_meshes}",
