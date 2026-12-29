@@ -1065,6 +1065,9 @@ pub struct StoryHost {
     /// The autopilot's: the missions running and the last block completed,
     /// and since when they've been so.
     focus_since: Option<((Vec<String>, Option<String>, usize), f32)>,
+    /// The block last completed, and since when it has been (or since the
+    /// autopilot last went on for all the fighting: `ADVANCE_DESPITE_FIGHT`).
+    block_since: (Option<String>, f32),
     /// Whether a scene held the view during the running block, and during
     /// the last one completed (its scene, played, left the player there).
     scene_in_block: bool,
@@ -1525,6 +1528,7 @@ impl StoryHost {
             last_completed: None,
         used_since: None,
             focus_since: None,
+            block_since: (None, 0.0),
             scene_in_block: false,
             scene_in_last: false,
             quiet: 0.0,
@@ -2843,6 +2847,7 @@ fn run_story(
             host.used.clear();
             // (Back at the checkpoint, nowhere has been gone yet.)
             host.focus_since = None;
+            host.block_since.1 = now;
             host.near_at.clear();
             host.impaired.clear();
             host.ignore_hurt.clear();
@@ -3289,6 +3294,13 @@ fn run_story(
     // from ever doing so. BAM_055's trap room sets the floor alight under
     // the sarcophagus, and the autopilot stood there till it died.)
     let scorched = now - host.hurt_at < SCORCHED_FOR && !p.spawning;
+    // (And on through a fight without end: CIT_050's last walk calls in a
+    // foe every two seconds till the player has crossed the room, and each
+    // one shot stirred the story, so that it was never quiet.)
+    if host.block_since.0 != host.last_completed {
+        host.block_since = (host.last_completed.clone(), now);
+    }
+    let fight_on = now - host.block_since.1 > ADVANCE_DESPITE_FIGHT;
     // (Where being seen or shooting first failed the objective, crouched,
     // as a player creeping through would be; up again once it's another.)
     if gameplay && std::env::var_os("FC3_STORY_AUTOPILOT").is_some() {
@@ -3321,7 +3333,7 @@ fn run_story(
         && std::env::var("FC3_STORY_AUTOPILOT").is_ok()
         && !landing_awaited(&host, &p, &t, &heights)
         // (At the wheel against a clock, sooner: a supply run's 45 s.)
-        && (host.quiet > autopilot_delay || scorched || (at_wheel && !ui.timers.is_empty() && host.quiet > VEHICLE_NEAR_AFTER))
+        && (host.quiet > autopilot_delay || scorched || fight_on || (at_wheel && !ui.timers.is_empty() && host.quiet > VEHICLE_NEAR_AFTER))
         // (Not while it's still being set down where the last step put it,
         // unless that's taking far too long: a far step's ground streams in
         // a while, and stepping on meanwhile left WIL_020's village for a
@@ -3334,6 +3346,11 @@ fn run_story(
         // camp, was walked out of as the camera came up.)
         && !(scripted.has_camera() && host.quiet < PHOTOS_FIRST_FOR && !host.story.awaited_discoveries_of(&host.story.missions_running()).is_empty())
     {
+        if fight_on {
+            // (One step, then as long to fight again.)
+            host.block_since.1 = now;
+            info!("story autopilot: no block done in {ADVANCE_DESPITE_FIGHT} s; on, fight or not");
+        }
         let graph = std::env::var("FC3_STORY_AUTOPILOT_GRAPH").ok();
         // The missions running go first (CIT_020 holds the player on its
         // water tower while quests' starts wait): their triggers before the
@@ -5962,6 +5979,9 @@ const SCORCHED_FOR: f32 = 0.6;
 /// How long the story is quiet before the autopilot goes near a place a
 /// script waits for with a fight on still.
 const NEAR_DESPITE_FIGHT: f32 = 60.0;
+/// How long (s) no block has completed before the autopilot takes the next
+/// step though the story isn't quiet (foes called in without end).
+const ADVANCE_DESPITE_FIGHT: f32 = 90.0;
 
 /// Just outside a region (Dunia), the nearest a few metres' steps away from
 /// `from` in one of 16 directions, on the ground `ground` gives.

@@ -5455,6 +5455,11 @@ button's action now broadcasts `GSFInputManager_Choice_N`, by the
 button's number; the autopilot, the prompts up 1.5 s, takes the first it
 can press, once. CIT_050 then completed and CIT_060's brief began.
 
+A later run stood still in that block: it calls in a foe every two seconds
+until the player has crossed the room, each one shot stirred the story, and
+the autopilot only steps on once the story is quiet. With no block completed
+in 90 s (`ADVANCE_DESPITE_FIGHT`) it now takes its next step, fight or not.
+
 ## Specific gameplays the game doesn't play
 
 Only the autopilot used to end a specific gameplay the game doesn't play
