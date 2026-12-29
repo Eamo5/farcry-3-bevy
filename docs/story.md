@@ -4386,7 +4386,11 @@ needed more of it:
 * **A quicker reload.** Going back to a checkpoint read every script and all
   the story's data from the cache again, the game frozen meanwhile. The story
   opened in its place now shares them with the one it replaces
-  (`Story::reopened`; only the Lua and the state are new): 0.6 s.
+  (`Story::reopened`; only the Lua and the state are new): 0.6 s. After a
+  death the player also came to at the nearest outpost a second before the
+  checkpoint took him back, and both places had to stream in; with a reload
+  on its way he comes to at the checkpoint (`StoryHost::reload_place`), and
+  is set down as soon as it is loaded.
 * **A helicopter's way in.** It made for the next point of its way only
   within 6 m of the last, and at 30 m/s it turns too wide for that: it went
   round and round one off its line, and WIL_050's took 163 s over 649 m. A

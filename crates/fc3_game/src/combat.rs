@@ -680,6 +680,7 @@ fn respawn_player(
     time: Res<Time>,
     perks: Res<crate::progression::Perks>,
     outposts: Res<crate::outposts::Outposts>,
+    host: Option<NonSend<crate::story::StoryHost>>,
     mut hud: ResMut<crate::hud::HudState>,
     mut died: MessageReader<Died>,
     mut q: Query<(Entity, &mut Health, &mut PlayerStats, &mut Transform, &mut Player)>,
@@ -697,6 +698,14 @@ fn respawn_player(
                 *h = Health::new(perks.max_health);
                 ps.medkits = ps.medkits.max(1);
                 let died_at = t.translation;
+                // (A checkpoint about to be gone back to: there at once, not
+                // by way of an outpost across the island a second before.
+                // Both had to stream in, 7 s of a reload in SAM_020.)
+                if let Some((pos, yaw)) = host.as_ref().and_then(|h| h.reload_place()) {
+                    crate::story::teleport(&mut t, &mut p, pos, yaw);
+                    info!("respawned at the checkpoint, {:.0?} (died at {died_at:.0?})", t.translation);
+                    continue;
+                }
                 let safe = outposts
                     .list
                     .iter()

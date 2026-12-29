@@ -1378,6 +1378,15 @@ impl StoryHost {
         }
     }
 
+    /// Where the checkpoint about to be gone back to sets the player down
+    /// (Dunia, and his heading), if one is.
+    pub(crate) fn reload_place(&self) -> Option<([f32; 3], f32)> {
+        self.reload_at?;
+        let data = self.story.data();
+        let sp = data.spawn_points.get(&self.story.respawn_point()?)?;
+        Some((sp.pos, sp.angles[2]))
+    }
+
     /// How long the story has gone without anything happening (tests).
     pub fn quiet(&self) -> f32 {
         self.quiet
