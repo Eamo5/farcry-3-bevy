@@ -1190,6 +1190,8 @@ pub struct StoryHost {
     /// A minigame holds the player where it plays (the drinking game at the
     /// bar): the autopilot takes no step meanwhile.
     pub minigame_holds: bool,
+    /// The autopilot's: he is sat at a poker table.
+    table_holds: bool,
     /// When the autopilot last tried its used triggers again, the story
     /// stirring but going nowhere (`USED_RETRY_AFTER`).
     used_retried_at: f32,
@@ -1384,7 +1386,7 @@ impl StoryHost {
     /// The autopilot's: one of its steps that holds the player a while
     /// (burning a field, going after a vehicle) is under way.
     pub fn autopilot_held(&self) -> bool {
-        self.autopilot_burning || self.autopilot_wrecking || self.minigame_holds
+        self.autopilot_burning || self.autopilot_wrecking || self.minigame_holds || self.table_holds
     }
 
     /// The autopilot's: something a running mission offers to use that it
@@ -1579,6 +1581,7 @@ impl StoryHost {
             holstered: Default::default(),
             hidden_towers: Default::default(),
             minigame_holds: false,
+            table_holds: false,
             used_retried_at: f32::MIN,
             mounted_under: None,
             off_gun_at: f32::MIN,
@@ -3294,6 +3297,9 @@ fn run_story(
     // from ever doing so. BAM_055's trap room sets the floor alight under
     // the sarcophagus, and the autopilot stood there till it died.)
     let scorched = now - host.hurt_at < SCORCHED_FOR && !p.spawning;
+    // (Sat at a poker table, none of its steps moves him: JAS_170's, in the
+    // bar's basement, was left mid-hand for a door upstairs.)
+    host.table_holds = poker.holds_player();
     // (And on through a fight without end: CIT_050's last walk calls in a
     // foe every two seconds till the player has crossed the room, and each
     // one shot stirred the story, so that it was never quiet.)

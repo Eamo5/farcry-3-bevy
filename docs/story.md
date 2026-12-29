@@ -5460,6 +5460,11 @@ until the player has crossed the room, each one shot stirred the story, and
 the autopilot only steps on once the story is quiet. With no block completed
 in 90 s (`ADVANCE_DESPITE_FIGHT`) it now takes its next step, fight or not.
 
+At a poker table only its trigger step left the player be: in JAS_170's
+basement the door step took him from his seat mid-hand to a door upstairs.
+Sat at one he now counts as held (`StoryHost::autopilot_held`), as he does in
+the drinking game, for the door, resupply, alarm and vehicle steps too.
+
 ## Specific gameplays the game doesn't play
 
 Only the autopilot used to end a specific gameplay the game doesn't play
