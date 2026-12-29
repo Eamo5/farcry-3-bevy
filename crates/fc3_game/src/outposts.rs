@@ -636,12 +636,14 @@ fn outpost_status(
     hud.status = Some(format!("ENEMY OUTPOST   {alive} hostiles   {alarms}"));
 }
 
-/// Fast travel to a liberated outpost: drops the player at its centre.
+/// Fast travel to a liberated outpost: drops the player at its centre, at
+/// its height (not on the roof of whatever stands there).
 pub fn fast_travel(outposts: &Outposts, index: usize, t: &mut Transform, p: &mut Player) -> bool {
     let Some(o) = outposts.list.get(index).filter(|o| o.liberated) else { return false };
     t.translation = Vec3::new(o.centre.x + 4.0, o.centre.y + 2.0, o.centre.z + 4.0);
     p.velocity = Vec3::ZERO;
     p.spawning = true;
+    p.keep_height = true;
     true
 }
 
@@ -731,6 +733,22 @@ mod tests {
 
     fn outpost(at: [f32; 3]) -> OutpostState {
         OutpostState::new(&Outpost { centre: at, radius: 60.0, alarms: vec![], rebels: vec![], flag: None, legacy: None })
+    }
+
+    /// Fast travel goes only to a taken outpost, and sets the player down at
+    /// its height, not on the highest thing over it.
+    #[test]
+    fn fast_travel_keeps_to_the_outposts_height() {
+        let mut outposts = Outposts::default();
+        outposts.list.push(outpost([200.0, 30.0, 200.0]));
+        let (mut t, mut p) = (Transform::IDENTITY, crate::player::test_player());
+        (p.spawning, p.keep_height) = (false, false);
+        assert!(!fast_travel(&outposts, 0, &mut t, &mut p));
+        assert!(!p.spawning);
+        outposts.list[0].liberated = true;
+        assert!(fast_travel(&outposts, 0, &mut t, &mut p));
+        assert!(p.spawning && p.keep_height);
+        assert_eq!(t.translation, Vec3::new(204.0, 32.0, 204.0));
     }
 
     /// The country an outpost holds is its zone's outline: the rebels' once

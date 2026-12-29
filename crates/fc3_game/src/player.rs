@@ -836,7 +836,12 @@ const LANDING_HEARD: f32 = 4.0;
 /// How long (s into the game) `--underground` looks for a floor below.
 const UNDERGROUND_PATIENCE: f32 = 30.0;
 
-/// Drops the player onto the ground once the terrain under them has loaded.
+/// The longest (s) a player set down on the ground waits for what stands
+/// there to have its collision.
+const SOLID_PATIENCE: f32 = 15.0;
+
+/// Drops the player onto the ground once the terrain under them, and what
+/// stands on it, has loaded.
 fn place_on_ground(
     time: Res<Time>,
     mut player: Query<(Entity, &mut Player, &mut Transform)>,
@@ -847,7 +852,7 @@ fn place_on_ground(
     objects: Query<(&crate::objects::WorldObject, &ChildOf, Has<crate::physics::ObjectCollisionReady>)>,
     object_roots: Query<&crate::objects::SectorObjects>,
     streamer: Res<crate::objects::ObjectStreamer>,
-    mut collision_ready: Local<bool>,
+    (mut collision_ready, mut waited): (Local<bool>, Local<f32>),
     server: Res<AssetServer>,
     args: Res<Args>,
     vegetation: Res<crate::vegetation::VegStreamer>,
@@ -855,6 +860,7 @@ fn place_on_ground(
     let Ok((entity, mut p, mut t)) = player.single_mut() else { return };
     if !p.spawning {
         *collision_ready = false;
+        *waited = 0.0;
         return;
     }
     // --underground: the floor just below the requested height (a cave), once
@@ -898,12 +904,13 @@ fn place_on_ground(
         tell("the terrain's collision");
         return;
     }
-    // Kept to its height: the surface just below the point given.
-    if p.keep_height {
-        // Terrain commonly arrives before the building containing the save.
-        // Grounding at that point puts the player underneath a late floor.
-        // (So does the vegetation's rock it stands on: WIL_050's rifle is on
-        // one above the ground.)
+    // Terrain commonly arrives before what stands on it. Grounding at that
+    // point puts the player underneath a late floor, or inside a stack of
+    // crates that comes in round him. (So does the vegetation's rock it
+    // stands on: WIL_050's rifle is on one above the ground.) On the ground,
+    // not for good: a sector that never settles mustn't hold him.
+    *waited += time.delta_secs();
+    if p.keep_height || *waited < SOLID_PATIENCE {
         let rocks = vegetation.solid_root(here);
         let ready = streamer.centre() == Some((here, true))
             && rocks.is_ok()
@@ -921,6 +928,9 @@ fn place_on_ground(
             *collision_ready = true;
             return;
         }
+    }
+    // Kept to its height: the surface just below the point given.
+    if p.keep_height {
         let filter = SpatialQueryFilter::from_excluded_entities([entity]);
         // Probe near the requested feet, not above the head: an overhead
         // doorway/roof is not the floor of an indoor checkpoint.

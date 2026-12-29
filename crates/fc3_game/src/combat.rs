@@ -709,8 +709,11 @@ fn respawn_player(
                         hud.notify("You came to at a rebel-held outpost");
                     }
                     _ => {
-                        t.translation = ps.spawn_point + Vec3::Y * 60.0;
+                        // (Where he was, at that height: indoors, not on
+                        // the roof over it.)
+                        t.translation = ps.spawn_point;
                         p.spawning = true;
+                        p.keep_height = true;
                     }
                 }
                 p.velocity = Vec3::ZERO;
