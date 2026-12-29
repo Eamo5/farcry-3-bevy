@@ -407,6 +407,11 @@ impl Core {
     /// `MissionBlockFail(owner, reload, reason)`.
     pub fn block_fail(&mut self, owner: u64, reload: bool, reason: Option<u32>) {
         let text = reason.and_then(|r| self.data.strings.get(r)).map(str::to_string);
+        // (Some blocks give no reason, JAS_160 B30's among them; one given
+        // and not found is ours to mend.)
+        if let Some(r) = reason.filter(|&r| r != 0 && text.is_none()) {
+            self.warn(format!("MissionBlockFail from {owner}: no string {r} for its reason"));
+        }
         let quest = self.missions.main_of(owner).is_some_and(Mission::quest);
         self.emit(Command::MissionFailed { text, reload, quest });
         if let Some(m) = self.missions.by_owner(owner).cloned() {
