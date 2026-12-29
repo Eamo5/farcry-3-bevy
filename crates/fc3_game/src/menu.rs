@@ -71,7 +71,7 @@ impl Plugin for MenuPlugin {
             .add_systems(OnEnter(GameState::MainMenu), enter_menu)
             .init_resource::<StartPlaying>()
             .init_resource::<OriginalPause>()
-            .add_systems(Update, (leave_loading, menu_buttons, pause_toggle, recapture_cursor, update_menu, test_pause));
+            .add_systems(Update, (leave_loading, menu_buttons, pause_toggle, recapture_cursor, update_menu, (test_pause, autopilot_unpause)));
     }
 }
 
@@ -304,6 +304,25 @@ fn test_pause(
     }
 }
 
+/// Tests (`FC3_STORY_AUTOPILOT`): a pause menu left open is closed after a
+/// while. The autopilot never opens one, but a real Escape or a gamepad's
+/// Start does (a pad is read with another window in front): one held a
+/// campaign up for thirteen minutes.
+fn autopilot_unpause(args: Res<Args>, state: Res<State<GameState>>, mut next: ResMut<NextState<GameState>>, time: Res<Time<Real>>, mut open: Local<f32>) {
+    if *state.get() != GameState::Paused || args.open_pause || std::env::var_os("FC3_STORY_AUTOPILOT").is_none() {
+        *open = 0.0;
+        return;
+    }
+    *open += time.delta_secs();
+    if *open > LEFT_PAUSED {
+        *open = 0.0;
+        info!("story autopilot: the pause menu left open; closed");
+        next.set(GameState::Playing);
+    }
+}
+
+/// How long (s) the autopilot leaves a pause menu open.
+const LEFT_PAUSED: f32 = 20.0;
 fn recapture_cursor(
     args: Res<Args>,
     mouse: Res<ButtonInput<MouseButton>>,
