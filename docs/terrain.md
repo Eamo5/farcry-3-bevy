@@ -50,6 +50,14 @@ again once a coarser one is wanted, so only the sectors close by keep their
 dense meshes on the GPU. Until a finer mesh is ready the nearest one built
 stands in.
 
+The world also has 42 `CZoneLogicRegion` shapes that scale the distances
+detail changes (`LodScale...`) and vanishes at (`KillLodScale...`), a value
+each for PC, PS3 and Xbox 360. We leave them out. On PC 29 are 1 for both.
+Of the other 13 most are above 1, in the caves, mines and temple, which by
+the names of some (`LODKiller...`) cuts detail sooner; one large area has 0.5,
+and placed objects are drawn at twice their authored distances everywhere as
+it is (`objects::LOD_SCALE`).
+
 ## Far terrain
 
 The streamed sectors reach 16 sectors (about 1 km, scaled by the view distance

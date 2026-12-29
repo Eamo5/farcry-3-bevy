@@ -52,7 +52,14 @@ impl Plugin for VehiclesPlugin {
                     spawn_vehicles,
                     despawn_vehicles,
                     (despawn_mission_vehicles, story_seats).chain().after(crate::story::StorySet).before(crate::story_actors::ActorSet),
-                    (repair_test, enter_exit, repair_vehicles).chain().before(crate::hud::HudSet).after(crate::turrets::man_turrets),
+                    // (After what lies at hand has had its say: a body to
+                    // search beside a jeep, DEN_020's officer, lost the key
+                    // to it, and couldn't be searched.)
+                    (repair_test, enter_exit, repair_vehicles)
+                        .chain()
+                        .before(crate::hud::HudSet)
+                        .after(crate::turrets::man_turrets)
+                        .after(crate::pickups::loot_bodies),
                     run_over,
                     vehicle_sounds.after(crate::cinema::CinemaSet),
                     vehicle_hud.before(crate::hud::HudSet),
