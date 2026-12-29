@@ -4383,6 +4383,12 @@ needed more of it:
   world with its crew once the player is 500 m off and no script watches it
   or them (`story_helis::left_behind`): WIL_050's hung over the bay long
   after the mission was done.
+* **A helicopter's way in.** It made for the next point of its way only
+  within 6 m of the last, and at 30 m/s it turns too wide for that: it went
+  round and round one off its line, and WIL_050's took 163 s over 649 m. A
+  point passed now counts as reached (`story_helis::follow`; 64 s). At the
+  end the story hears `FollowScriptedPathFinished`, as for a vehicle's path;
+  a helicopter's was never told.
 * **The drug boat.** B30 sets up the pirates' boat with a
   `VehicleDamageListener`, and B40 ("Destroy the boat") is done once it
   burns (`bDrugBoatDestroyed`); it sails off along its path as B40 starts.

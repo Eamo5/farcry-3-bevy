@@ -163,6 +163,29 @@ impl Flight {
     }
 }
 
+/// Steers one along its way: at its speed for the next point, slowing for
+/// the last. True once it has come to rest there. A point is done with once
+/// it is near or has been passed: at speed it turns too wide to come within
+/// `NEXT_POINT` of one off its line, and went round and round it.
+fn follow(points: &[Vec3], leg: &mut usize, pos: Vec3, vel: &mut Vec3, speed: f32, dt: f32) -> bool {
+    let end = points.len() - 1;
+    while *leg < end {
+        let (from, to) = (points[leg.saturating_sub(1)], points[*leg]);
+        let passed = (pos - to).dot(to - from) > 0.0;
+        if !passed && pos.distance(to) >= NEXT_POINT {
+            break;
+        }
+        *leg += 1;
+    }
+    let last = *leg >= end;
+    let off = points[(*leg).min(end)] - pos;
+    let stop = speed * speed / (2.0 * ACCEL);
+    let want = if last { (off.length() / stop.max(1.0)).min(1.0) * speed } else { speed };
+    let desired = off.normalize_or_zero() * want;
+    *vel += (desired - *vel).clamp_length_max(ACCEL * dt);
+    last && off.length() < 1.5 && vel.length() < 1.0
+}
+
 /// How far (m) from the player one done with its way leaves the world.
 const LEFT_BEHIND: f32 = 500.0;
 
@@ -459,19 +482,11 @@ fn fly(
         }
         match f.stage {
             Stage::Flying => {
-                let to = f.points[f.leg.min(f.points.len() - 1)];
-                let last = f.leg + 1 >= f.points.len();
-                let off = to - f.pos;
-                if !last && off.length() < NEXT_POINT {
-                    f.leg += 1;
-                }
-                // Slowing for the end of its way.
-                let stop = f.speed * f.speed / (2.0 * ACCEL);
-                let want = if last { (off.length() / stop.max(1.0)).min(1.0) * f.speed } else { f.speed };
-                let desired = off.normalize_or_zero() * want;
-                f.vel += (desired - f.vel).clamp_length_max(ACCEL * dt);
-                if last && off.length() < 1.5 && f.vel.length() < 1.0 {
+                if follow(&f.points, &mut f.leg, f.pos, &mut f.vel, f.speed, dt) {
                     f.enter(if f.land { Stage::Descending } else { Stage::Hovering });
+                    // (As a vehicle's path is told: WIL_050's boat ride
+                    // waits to hear its helicopter is there.)
+                    host.story.entity_event(f.vehicle, "FollowScriptedPathFinished", vec![]);
                 }
                 // Facing where it goes.
                 let flat = f.vel.with_y(0.0);
@@ -803,6 +818,25 @@ mod tests {
 
     /// A way's length; a flight starts at its first point, facing its first
     /// leg, its rotors' tail faster than its main.
+    /// A way with sharp bends is flown through, not round and round a point
+    /// it can't turn tightly enough to reach.
+    #[test]
+    fn a_bent_way_is_flown_without_circling() {
+        let points = [Vec3::ZERO, Vec3::new(200.0, 0.0, 0.0), Vec3::new(200.0, 0.0, 200.0), Vec3::new(20.0, 0.0, 260.0)];
+        let (mut leg, mut pos, mut vel, dt) = (1, points[0], Vec3::ZERO, 1.0 / 60.0);
+        let mut taken = None;
+        for i in 0..60 * 180 {
+            if follow(&points, &mut leg, pos, &mut vel, 30.0, dt) {
+                taken = Some(i as f32 * dt);
+                break;
+            }
+            pos += vel * dt;
+        }
+        let taken = taken.expect("never got there");
+        assert!(taken < 75.0, "took {taken:.0} s");
+        assert!(pos.distance(points[3]) < 1.6);
+    }
+
     #[test]
     fn a_helicopter_done_with_its_way_goes_once_far_off() {
         for stage in [Stage::Hovering, Stage::Landed] {
