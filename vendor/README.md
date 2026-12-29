@@ -88,6 +88,14 @@ ActionScript sources where `build_playerglobal` looks, `../core/src` from
 the crate. Its manifest names versions and Ruffle's other crates at the
 revision instead of the workspace's; the lock file resolves the same.
 
+Also in `ruffle/core`: `Player::needs_render` asks whether anything shown
+changed since that player last drew (`display_object::CHANGES`, counted where
+an object tells its ancestors' cached bitmaps to go), not whether a frame ran.
+An object hidden or wholly clear, with no mask above it, tells of nothing
+(`is_shown`); `apply_place_object` tells only of a place or colour that
+differs; and a container leaves out children wholly clear. `FC3_UI_CHECK`
+(in `Player::render`) compares what is drawn with the last drawing.
+
 `build_playerglobal` is Ruffle's build helper for `ruffle_core` (same
 revision and licence), patched in the same way. Upstream, it compiles
 Ruffle's ActionScript 3 globals (`core/src/avm2/globals/*.as`) with

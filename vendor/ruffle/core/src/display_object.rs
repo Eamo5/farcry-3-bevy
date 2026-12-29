@@ -71,6 +71,17 @@ pub use video::Video;
 
 use self::loader_display::LoaderDisplayWeak;
 
+thread_local! {
+    /// How many times something shown changed, in any player of this thread
+    /// (far-cry-3-bevy: each keeps the count it last drew at,
+    /// `Player::needs_render`; a flag, one player's drawing cleared for all).
+    pub(crate) static CHANGES: std::cell::Cell<u64> = const { std::cell::Cell::new(1) };
+    /// `FC3_UI_CHECK`: the objects that said so, and how often.
+    pub(crate) static CHANGERS: std::cell::RefCell<std::collections::HashMap<String, u32>> = std::cell::RefCell::new(Default::default());
+}
+
+static CHECKING: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("FC3_UI_CHECK").is_some());
+
 /// If a `DisplayObject` is marked `cacheAsBitmap` (via tag or AS),
 /// this struct keeps the information required to uphold that cache.
 /// A cached Display Object must have its bitmap invalidated when
@@ -428,6 +439,12 @@ impl<'gc> DisplayObjectBase<'gc> {
 
     pub fn set_color_transform(&self, color_transform: ColorTransform) {
         self.color_transform.set(color_transform);
+    }
+
+    /// Whether nothing of it is left to see (far-cry-3-bevy).
+    pub(crate) fn is_clear(&self) -> bool {
+        let tf = self.color_transform.get();
+        tf.a_multiply == Fixed8::ZERO && tf.a_add <= 0
     }
 
     pub fn perspective_projection(&self) -> Option<PerspectiveProjection> {
@@ -2552,17 +2569,27 @@ pub trait TDisplayObject<'gc>:
     fn apply_place_object(self, context: &mut UpdateContext<'gc>, place_object: &swf::PlaceObject) {
         // PlaceObject tags only apply if this object has not been dynamically moved by AS code.
         if !self.transformed_by_script() {
+            // (far-cry-3-bevy: said only when something shown changed. A
+            // timeline places its children again each frame, moved or not.)
             if let Some(matrix) = place_object.matrix {
+                let old = self.base().matrix();
                 self.set_matrix(matrix.into());
-                if let Some(parent) = self.parent() {
+                if self.base().matrix() != old
+                    && self.is_shown()
+                    && let Some(parent) = self.parent()
+                {
                     // Self-transform changes are automatically handled,
                     // we only want to inform ancestors to avoid unnecessary invalidations for tx/ty
                     parent.invalidate_cached_bitmap();
                 }
             }
             if let Some(color_transform) = &place_object.color_transform {
+                let (old, was_shown) = (self.base().color_transform(), self.is_shown());
                 self.set_color_transform(*color_transform);
-                if let Some(parent) = self.parent() {
+                if self.base().color_transform() != old
+                    && (was_shown || self.is_shown())
+                    && let Some(parent) = self.parent()
+                {
                     parent.invalidate_cached_bitmap();
                 }
             }
@@ -2836,10 +2863,44 @@ pub trait TDisplayObject<'gc>:
         }
     }
 
+    /// Whether it and all it is in are visible, or it shapes something as a
+    /// mask (far-cry-3-bevy: hidden clips play on, to nobody's eyes).
+    #[no_dynamic]
+    fn is_shown(self) -> bool {
+        let mut node: Option<DisplayObject<'gc>> = Some(self.into());
+        while let Some(object) = node {
+            if object.maskee().is_some() || object.clip_depth() > 0 {
+                return true;
+            }
+            if !object.visible() || object.base().is_clear() {
+                return false;
+            }
+            node = object.parent();
+        }
+        true
+    }
+
     /// Inform this object and its ancestors that it has visually changed and must be redrawn.
     /// If this object or any ancestor is marked as cacheAsBitmap, it will invalidate that cache.
     #[no_dynamic]
+    #[track_caller]
     fn invalidate_cached_bitmap(self) {
+        // (Before the base's flag is asked: an object not drawn keeps that.)
+        if self.is_shown() {
+            CHANGES.set(CHANGES.get() + 1);
+        }
+        if *CHECKING && self.is_shown() {
+            let mut opacity = 1.0;
+            let mut node: Option<DisplayObject<'gc>> = Some(self.into());
+            while let Some(object) = node {
+                opacity *= object.alpha();
+                node = object.parent();
+            }
+            let from = std::panic::Location::caller();
+            let file = from.file().rsplit(['/', '\\']).next().unwrap_or_default();
+            let path = format!("{} opacity {opacity:.2} by {file}:{}", self.path().to_utf8_lossy(), from.line());
+            CHANGERS.with_borrow_mut(|c| *c.entry(path).or_default() += 1);
+        }
         if self.base().invalidate_cached_bitmap() {
             // Don't inform ancestors if we've already done so this frame
             if let Some(parent) = self.parent() {

@@ -149,10 +149,16 @@ renders a movie off screen. `fc3ui hud` loads a movie over the engine shim;
 `FC3UI_LEVEL` puts it at its own level and `FC3UI_CALL` calls its functions
 (`_level3.setTutorial|Title|Text|false;_level3.showTutorial`).
 
-The game draws the movies only when something in them changed since they
-were last drawn (a frame of a movie run, an event handled: Ruffle's
-`needs_render`), as they run at their own rate, slower than the game's
-frames; drawing them every frame took about 4 ms of the main thread's time.
+The game draws the movies only when something shown in them changed since they
+were last drawn (Ruffle's `needs_render`, which our copy no longer sets for
+every frame a movie runs: see `vendor/README.md`); drawing them every frame
+took about 4 ms of the main thread's time. The HUD's movies run 30 frames a
+second, and most change nothing to be seen: its hidden markers, the prompt for
+exotic animals and the saving spinner play on at no opacity. Standing still it
+is drawn some 3 times a second rather than 30. `FC3_UI_CHECK` draws every time
+all the same and warns when what is drawn differs with no change told of (none
+in 25,500 drawings over two missions, reloads and fights among them), and logs
+what changed most.
 `FC3_UI_RENDER_ALWAYS` draws them every frame. `FC3_UI_PROFILE` logs where
 the interface's time goes every five seconds, in ms a frame: the movies'
 frames, drawing them, and each kind of call the game makes into them. In

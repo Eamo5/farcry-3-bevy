@@ -335,6 +335,10 @@ pub struct Player {
 
     run_state: RunState,
     needs_render: bool,
+    /// `CHANGES` when it was last drawn, and what was drawn then
+    /// (`FC3_UI_CHECK`).
+    drawn_at: u64,
+    last_drawing: String,
 
     renderer: Box<dyn RenderBackend>,
     audio: Box<dyn AudioBackend>,
@@ -949,8 +953,10 @@ impl Player {
         self.set_run_state(RunState::Stepping);
     }
 
+    /// (far-cry-3-bevy: a frame run is no reason by itself, only a change to
+    /// something shown.)
     pub fn needs_render(&self) -> bool {
-        self.needs_render
+        self.needs_render || crate::display_object::CHANGES.get() != self.drawn_at
     }
 
     pub fn background_color(&mut self) -> Option<Color> {
@@ -2087,8 +2093,6 @@ impl Player {
                 (cb.callback)(context, cb.data);
             }
         });
-
-        self.needs_render = true;
     }
 
     #[instrument(level = "debug", skip_all)]
@@ -2144,10 +2148,48 @@ impl Player {
             (cache_draws, commands)
         });
 
+        // (far-cry-3-bevy: `FC3_UI_CHECK` draws when nothing is said to have
+        // changed too, and tells when what is drawn differs all the same.)
+        if std::env::var_os("FC3_UI_CHECK").is_some() {
+            let now = format!("{:?} {}", commands.commands, cache_draws.len());
+            let mut last = std::mem::take(&mut self.last_drawing);
+            {
+                let last = &mut last;
+                // (A shape or a glyph made again for the GPU has a new number
+                // there, its picture the same.)
+                let unnumbered = |s: &str| s.split("Id(").map(|p| p.split_once(')').map_or(p, |(_, rest)| rest)).collect::<String>();
+                if !self.needs_render() {
+                    let at = now.bytes().zip(last.bytes()).position(|(a, b)| a != b);
+                    if now != *last && unnumbered(&now) == unnumbered(last) {
+                        tracing::warn!("UI check: only numbers differ, not told of");
+                    } else if now != *last {
+                        let from = at.unwrap_or(0).saturating_sub(120);
+                        let part: String = now.chars().skip(from).take(260).collect();
+                        tracing::warn!("UI check: a change not told of, at {at:?} of {}: {part}", now.len());
+                    } else {
+                        tracing::debug!("UI check: the same, as told");
+                    }
+                }
+                thread_local!(static DRAWN: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) });
+                let (drawn, same) = DRAWN.get();
+                DRAWN.set((drawn + 1, same + u32::from(now == *last)));
+                if drawn + 1 >= 150 {
+                    let mut who: Vec<_> = crate::display_object::CHANGERS.take().into_iter().collect();
+                    who.sort_by(|a, b| b.1.cmp(&a.1));
+                    who.truncate(14);
+                    tracing::warn!("UI check: {} of {} drawings the same as the last; changed most: {who:?}", DRAWN.get().1, drawn + 1);
+                    DRAWN.set((0, 0));
+                }
+                *last = now;
+            }
+            self.last_drawing = last;
+        }
+
         self.renderer
             .submit_frame(background_color, commands, cache_draws);
 
         self.needs_render = false;
+        self.drawn_at = crate::display_object::CHANGES.get();
     }
 
     /// The current frame of the main timeline, if available.
@@ -3121,6 +3163,8 @@ impl PlayerBuilder {
                     RunState::Suspended
                 },
                 needs_render: true,
+                drawn_at: 0,
+                last_drawing: String::new(),
                 self_reference: self_ref.clone(),
                 load_behavior: self.load_behavior,
                 spoofed_url: self.spoofed_url.clone(),
