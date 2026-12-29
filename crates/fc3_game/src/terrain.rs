@@ -24,6 +24,17 @@ pub struct TerrainPlugin;
 
 impl Plugin for TerrainPlugin {
     fn build(&self, app: &mut App) {
+        if std::env::var_os("FC3_TERRAIN_POKE").is_some() {
+            app.add_systems(Update, poke_terrain);
+            // (`FC3_NO_INDIRECT`: meshes drawn directly, not from lists the GPU makes.)
+            if std::env::var_os("FC3_NO_INDIRECT").is_some() {
+                app.add_systems(Update, |cameras: Query<Entity, (With<Camera3d>, Without<bevy::render::view::NoIndirectDrawing>)>, mut commands: Commands| {
+                    for e in &cameras {
+                        commands.entity(e).insert(bevy::render::view::NoIndirectDrawing);
+                    }
+                });
+            }
+        }
         app.init_resource::<TerrainStreamer>()
             .init_resource::<Heightfield>()
             .add_systems(Update, (request_terrain, spawn_terrain).chain().in_set(TerrainStreaming).run_if(resource_exists::<CacheInfo>));
@@ -185,6 +196,10 @@ fn spawn_terrain(
     mut shown: Query<&mut Mesh3d, With<TerrainChunk>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
+    // (`FC3_TERRAIN_POKE_GAP`: none made for so many frames.)
+    if POKE_GAP.fetch_update(std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed, |n| n.checked_sub(1)).is_ok() {
+        return;
+    }
     let (mut starts, mut adds) = (FINE_STARTS_PER_FRAME, FINE_ADDS_PER_FRAME);
     for (c, slot) in streamer.slots.iter_mut() {
         let Some(t) = terrains.get(&slot.handle) else { continue };
@@ -246,5 +261,84 @@ fn spawn_terrain(
                 heights.sectors.insert(*c, t.sector.clone());
             }
         }
+    }
+}
+
+/// `FC3_TERRAIN_POKE_GAP=<n>` (tests): frames between the poke's taking the
+/// tiles' entities away and their being made anew.
+static POKE_GAP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// `FC3_TERRAIN_POKE=<dir>` (tests, for ground missing from a run): once the
+/// tiles have stood a while, a picture as they are, then one after each of:
+/// their materials touched, their meshes touched, their entities made anew,
+/// the tiles loaded anew. The step that brings the ground back tells what
+/// had gone wrong.
+fn poke_terrain(
+    time: Res<Time<Real>>,
+    mut streamer: ResMut<TerrainStreamer>,
+    mut heights: ResMut<Heightfield>,
+    mut chunks: Query<(&mut Mesh3d, Option<&mut MeshMaterial3d<crate::cache_assets::TerrainMaterial>>), With<TerrainChunk>>,
+    looks: Query<(Option<&bevy::camera::primitives::Aabb>, &ViewVisibility, Has<MeshMaterial3d<crate::original_shaders::OriginalMaterial>>), With<TerrainChunk>>,
+    mut commands: Commands,
+    (mut stage, mut wait, mut shot): (Local<usize>, Local<f32>, Local<bool>),
+) {
+    const STAGES: [&str; 9] =
+        ["as-it-is", "materials-touched", "meshes-touched", "entities-anew", "anew-materials-touched", "anew-meshes-touched", "anew-hidden", "anew-shown", "loaded-anew"];
+    if *stage >= STAGES.len() || streamer.loaded_count() == 0 || streamer.pending_count() > 0 {
+        return;
+    }
+    *wait += time.delta_secs().min(0.5);
+    let due = if *stage == 0 { 15.0 } else { 6.0 };
+    if *wait < due {
+        return;
+    }
+    if !std::mem::replace(&mut *shot, true) {
+        let dir = std::env::var("FC3_TERRAIN_POKE").unwrap_or_default();
+        let open: usize = heights.sectors.values().map(|s| s.holes.iter().filter(|h| **h).count()).sum();
+        info!("terrain poke: {} of {} tiles, {open} cells open, picture {}", streamer.loaded_count(), heights.sectors.len(), STAGES[*stage]);
+        let bounded = looks.iter().filter(|l| l.0.is_some()).count();
+        let flat = looks.iter().filter(|l| l.0.is_some_and(|a| a.half_extents.length_squared() < 1.0)).count();
+        let (seen, original) = (looks.iter().filter(|l| l.1.get()).count(), looks.iter().filter(|l| l.2).count());
+        info!("terrain poke: {bounded} with bounds ({flat} of no size), {seen} visible, {original} on the original shader");
+        crate::camera::capture(&mut commands, format!("{dir}/poke_{}_{}.png", *stage, STAGES[*stage]));
+        return;
+    }
+    // (The next step a second later: the picture is taken as the frame ends,
+    // and a step made in it was already in the picture.)
+    if *wait < due + 1.0 {
+        return;
+    }
+    *shot = false;
+    *wait = 0.0;
+    *stage += 1;
+    match *stage {
+        1 | 4 => chunks.iter_mut().filter_map(|c| c.1).for_each(|mut m| m.set_changed()),
+        2 | 5 => chunks.iter_mut().for_each(|mut c| c.0.set_changed()),
+        6 | 7 => {
+            let look = if *stage == 6 { Visibility::Hidden } else { Visibility::Inherited };
+            for slot in streamer.slots.values() {
+                if let Some(e) = slot.entity {
+                    commands.entity(e).insert(look);
+                }
+            }
+        }
+        3 => {
+            let gap = std::env::var("FC3_TERRAIN_POKE_GAP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+            POKE_GAP.store(gap, std::sync::atomic::Ordering::Relaxed);
+            for slot in streamer.slots.values_mut() {
+                if let Some(e) = slot.entity.take() {
+                    commands.entity(e).despawn();
+                }
+            }
+        }
+        8 => {
+            for (_, slot) in streamer.slots.drain() {
+                if let Some(e) = slot.entity {
+                    commands.entity(e).despawn();
+                }
+            }
+            heights.sectors.clear();
+        }
+        _ => {}
     }
 }

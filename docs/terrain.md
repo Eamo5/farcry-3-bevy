@@ -59,9 +59,15 @@ and no more. Ruled out: the original terrain shader (tiles beyond its reach
 go too), pipelines still compiling, and how long the terrain's frame took to
 write. A tile's index list has its surface first and its skirts last.
 `FC3_MESH_CHECK=<secs>` reads the mesh buffers back from the GPU that long
-after the first mesh and names each mesh whose data there isn't what was sent:
-in 19 more runs with it on the ground was never missing and nothing differed,
-so what it says of a bad run is still to be seen.
+after the first mesh and names each mesh whose data there isn't what was sent.
+In the one bad run it has seen, all 16,934 parts were as sent, so the data
+isn't lost in the buffers: the tiles are there and not drawn whole. Nor is it
+cells wrongly open to caves (1,330 in each of 25 good runs; not yet counted in
+a bad one). `FC3_TERRAIN_POKE=<dir>` takes a picture as the tiles stand, then
+after each of: their materials touched, their meshes touched, their entities
+made anew, those touched, hidden and shown, and the tiles loaded anew; the
+step that brings the ground back in a bad run will tell which part of the
+renderer had it wrong. In a good run only hiding them loses the ground.
 
 The world also has 42 `CZoneLogicRegion` shapes that scale the distances
 detail changes (`LodScale...`) and vanishes at (`KillLodScale...`), a value
