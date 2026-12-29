@@ -1989,6 +1989,22 @@ impl Story {
         groups.into_iter().flat_map(|g| c.groups(&values::Text(g))).filter(|&id| c.is_loaded(id) && !c.dead.contains(&id)).collect()
     }
 
+    /// The living characters of the groups scripts listen to the fighting or
+    /// the size of, or count (WIL_050's guards, whose going into combat brings
+    /// the next wave): the world keeps them in it further off.
+    pub fn listened_members(&self) -> std::collections::HashSet<u64> {
+        let c = self.core.borrow();
+        let groups: std::collections::BTreeSet<_> = c
+            .listeners
+            .values()
+            .filter_map(|l| match &l.on {
+                Listen::Group(g, event) if matches!(event.as_str(), "CGroupCombatEvent" | "CGroupSizeEvent" | "CCounterEvent") => Some(g.clone()),
+                _ => None,
+            })
+            .collect();
+        groups.into_iter().flat_map(|g| c.groups(&values::Text(g))).filter(|&id| id != PLAYER && c.is_loaded(id) && !c.dead.contains(&id)).collect()
+    }
+
     /// Those of `counted_members` a script watches by themselves (its health
     /// listener on the one character, by his id, not a group's name): the
     /// mission's target among his guards (JAS_200's pirate boss, fleeing).
@@ -3645,6 +3661,10 @@ end;
         assert!(!story.counted_members().contains(&12));
         // (The one waited on to go into combat: SQC_010's Senin.)
         assert_eq!(story.awaited_in_combat(), [12]);
+        // (All of them are listened to, whatever for.)
+        let mut listened: Vec<u64> = story.listened_members().into_iter().collect();
+        listened.sort();
+        assert_eq!(listened, [10, 11, 12]);
         // (Waited on to die, too; not by a fail listener.)
         story
             .domino()

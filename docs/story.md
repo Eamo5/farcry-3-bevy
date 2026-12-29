@@ -4714,7 +4714,11 @@ about as non-fighters and the first wave never emptied.
   player; the scene never had all its people. One carrying out an action the
   scripts gave him is now kept to 400 m (`DESPAWN_BUSY`), and one left
   behind comes back where he was (`EntityPlacements::place`, forgotten at a
-  checkpoint).
+  checkpoint). The convoy's guards went the same way, and came back only
+  within 140 m, so from the vantage there was no one to shoot and B20 waited
+  for them to go into combat for good: those of a group the scripts listen to
+  (`Story::listened_members`) are kept as far, and come into the world from
+  260 m (`SPAWN_BUSY`). B20 then completed from the B10 checkpoint.
 * **Played on from B10 (`full3`).** Four more things held WIL_050:
   * A hunt's poster was used in the middle of the watch over the convoy
     (its giver's use trigger belongs to no mission), which took the player

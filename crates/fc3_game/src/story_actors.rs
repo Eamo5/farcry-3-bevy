@@ -579,9 +579,11 @@ fn ai_events(
 /// Characters spawn within this distance and go beyond `DESPAWN`.
 const SPAWN: f32 = 140.0;
 const DESPAWN: f32 = 180.0;
-/// How far one carrying out an action the scripts gave him is kept: they
-/// wait on him, however far off the player watches from.
+/// How far one the scripts wait on is kept (carrying out an action they gave
+/// him, or in a group they listen to), and from how far he comes into the
+/// world: the player may watch from well off, as over WIL_050's convoy.
 const DESPAWN_BUSY: f32 = 400.0;
+const SPAWN_BUSY: f32 = 260.0;
 
 /// Whether a character that far from the player leaves the world.
 fn too_far(distance: f32, busy: bool) -> bool {
@@ -880,6 +882,7 @@ fn spawn_actors(
     if kitted.0 != key {
         *kitted = (key, data.entities.values().filter(|e| kit_of(e).is_some()).map(|e| e.id).collect());
     }
+    let listened = host.story.listened_members();
     let called_in = arrivals.0.iter().map(|(e, field)| (e, Some(*field)));
     for (e, field) in kitted.1.iter().filter_map(|id| data.entities.get(id)).map(|e| (e, None)).chain(called_in) {
         if budget == 0 {
@@ -931,7 +934,7 @@ fn spawn_actors(
         // takes him.
         let boarding = seats.boarding(e.id).and_then(|v| vehicles.iter().find(|(_, x)| x.story_id() == v)).map(|(t, _)| t.translation + Vec3::Y);
         let at = boarding.unwrap_or(pose.translation);
-        if boarding.is_none() && at.distance(pt.translation) > SPAWN {
+        if boarding.is_none() && at.distance(pt.translation) > if listened.contains(&e.id) { SPAWN_BUSY } else { SPAWN } {
             continue;
         }
         // The kit's parts load the first time one of its characters shows.
@@ -1046,6 +1049,8 @@ fn despawn_actors(
     let Some(host) = host else { return };
     let Ok(pt) = players.single() else { return };
     let data = host.story.data();
+    // (Found only once one is far enough off for it to matter.)
+    let mut listened: Option<HashSet<u64>> = None;
     for (e, a, t, npc) in &actors {
         let layer = data.entities.get(&a.id).map(|x| x.layer).unwrap_or(fc3_formats::world::DEFAULT_MISSION_LAYER);
         let gone = layer != fc3_formats::world::DEFAULT_MISSION_LAYER && !layers.present.contains(&layer);
@@ -1055,8 +1060,10 @@ fn despawn_actors(
         let watched_body = a.dead && host.story.watches_entity(a.id);
         // (Nor one riding, or about to: he goes with his vehicle.)
         let aboard = a.seated || seats.boarding(a.id).is_some();
-        let busy = a.task.as_ref().is_some_and(|t| !t.own);
-        if gone || !loaded || (too_far(t.translation.distance(pt.translation), busy) && !watched_body && !aboard) {
+        let distance = t.translation.distance(pt.translation);
+        let busy = a.task.as_ref().is_some_and(|t| !t.own)
+            || (too_far(distance, false) && !a.dead && listened.get_or_insert_with(|| host.story.listened_members()).contains(&a.id));
+        if gone || !loaded || (too_far(distance, busy) && !watched_body && !aboard) {
             commands.entity(e).despawn();
             let left_alive = loaded && !a.dead && !host.story.is_dead(a.id);
             // Called in and left behind alive: back when the player is.
