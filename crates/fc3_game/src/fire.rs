@@ -993,6 +993,24 @@ mod tests {
         assert!(fires.burnt.is_empty() && fires.regrow);
     }
 
+    /// A plant burnt away stays hidden till a checkpoint is loaded, then
+    /// stands again, to burn once more.
+    #[test]
+    fn burnt_plants_come_back_at_a_checkpoint() {
+        let mut app = App::new();
+        app.init_resource::<Fires>().add_systems(Update, regrow);
+        let plant = app.world_mut().spawn((BurntAway, Visibility::Hidden)).id();
+        app.update();
+        assert!(app.world().get::<BurntAway>(plant).is_some());
+        assert_eq!(app.world().get::<Visibility>(plant), Some(&Visibility::Hidden));
+
+        app.world_mut().resource_mut::<Fires>().put_out();
+        app.update();
+        assert!(app.world().get::<BurntAway>(plant).is_none() && app.world().get::<Flammable>(plant).is_some());
+        assert_eq!(app.world().get::<Visibility>(plant), Some(&Visibility::Visible));
+        assert!(!app.world().resource::<Fires>().regrow);
+    }
+
     /// A burnable region's fire cells are the cells whose centres fall in
     /// its shape (Dunia's x and y onto Bevy's x and -z), and it burns with
     /// the profile its ignitor names.
