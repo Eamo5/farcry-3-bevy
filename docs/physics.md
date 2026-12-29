@@ -130,6 +130,11 @@ Over 19,600 still bodies a step's copying takes 0.09 ms, where it took 0.6
 compare. `FC3_SYNC_CHECK=1` looks at every body after each step and names any
 Avian's would still have moved: none in 45,440 steps of CIT_020 and JAS_200.
 
+Its walk of the colliders' trees (`propagate_collider_transforms`) also goes
+over every one each step, and is left as it is: a profiling build put it at
+over 1 ms a frame, but timed by itself over as many still bodies it takes less
+than 0.1 ms a step, and what it goes by (`AncestorMarker`) is private to Avian.
+
 ## Havok packfiles (`<model stem>.hkx`)
 
 Most world models ship a Havok 2010.2 binary packfile beside the `.xbg`
