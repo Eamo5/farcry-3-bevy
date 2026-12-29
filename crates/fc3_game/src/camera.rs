@@ -13,6 +13,7 @@ impl Plugin for ScreenshotPlugin {
         if std::env::var_os("FC3_VIEW_MESH_DEBUG").is_some() {
             app.add_systems(PostUpdate, view_mesh_debug.after(bevy::transform::TransformSystems::Propagate));
         }
+        app.init_resource::<FrameWork>().add_systems(First, log_freezes).add_systems(Last, end_frame_work);
         if std::env::var("FC3_HITCH").is_ok() {
             add_hitch_log(app);
         }
@@ -453,6 +454,49 @@ fn add_hitch_log(app: &mut App) {
             ),
         )
         .add_systems(Last, hitch_log);
+}
+
+/// A frame this long (s) is a freeze, logged whether or not anyone asked.
+const FREEZE: f32 = 1.0;
+
+/// When this frame's work on the main thread began, and how long the last
+/// one's took (s), with the pipelines then compiling.
+#[derive(Resource, Default)]
+struct FrameWork {
+    began: Option<std::time::Instant>,
+    last: Option<(f32, usize)>,
+}
+
+/// Always on: a frame over `FREEZE`, and how much of it the main thread was
+/// at work (the rest it waited, for the GPU, its driver or the system).
+fn log_freezes(time: Res<Time<Real>>, mut work: ResMut<FrameWork>) {
+    if let Some((worked, compiling)) = work.last.take() {
+        if is_freeze(time.delta_secs(), time.elapsed_secs()) {
+            warn!("freeze: a frame of {:.1} s, the main thread at work for {worked:.2} s of it, {compiling} pipelines compiling", time.delta_secs());
+        }
+    }
+    work.began = Some(std::time::Instant::now());
+}
+
+fn end_frame_work(mut work: ResMut<FrameWork>, compiling: Option<Res<crate::pipelines::CompilingPipelines>>) {
+    let Some(began) = work.began.take() else { return };
+    work.last = Some((began.elapsed().as_secs_f32(), compiling.map_or(0, |c| c.count())));
+}
+
+/// (Not as the game starts, its first frames long by nature.)
+fn is_freeze(frame: f32, since_start: f32) -> bool {
+    frame > FREEZE && since_start > 15.0
+}
+
+#[cfg(test)]
+mod freeze_tests {
+    use super::*;
+
+    #[test]
+    fn only_long_frames_once_under_way_are_freezes() {
+        assert!(is_freeze(2.6, 60.0));
+        assert!(!is_freeze(0.3, 60.0) && !is_freeze(2.6, 5.0));
+    }
 }
 
 #[derive(Default)]
