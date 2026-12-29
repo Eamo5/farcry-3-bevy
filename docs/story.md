@@ -4707,6 +4707,14 @@ about as non-fighters and the first wave never emptied.
     (`SNIPE_EVERY`), as a player works the bolt; the comrades see the fall
     and fight. It also aims at what of a foe it can hit (head, chest, hips)
     past cover in front of him.
+* **A captor gone from the beating.** Characters leave the world 180 m from
+  the player, unless aboard a vehicle. The convoy stops about that far from
+  the vantage point, so a captor who had just got out was taken away on his
+  way to the beating and made again where he is first set down, beside the
+  player; the scene never had all its people. One carrying out an action the
+  scripts gave him is now kept to 400 m (`DESPAWN_BUSY`), and one left
+  behind comes back where he was (`EntityPlacements::place`, forgotten at a
+  checkpoint).
 * **Played on from B10 (`full3`).** Four more things held WIL_050:
   * A hunt's poster was used in the middle of the watch over the convoy
     (its giver's use trigger belongs to no mission), which took the player

@@ -579,6 +579,14 @@ fn ai_events(
 /// Characters spawn within this distance and go beyond `DESPAWN`.
 const SPAWN: f32 = 140.0;
 const DESPAWN: f32 = 180.0;
+/// How far one carrying out an action the scripts gave him is kept: they
+/// wait on him, however far off the player watches from.
+const DESPAWN_BUSY: f32 = 400.0;
+
+/// Whether a character that far from the player leaves the world.
+fn too_far(distance: f32, busy: bool) -> bool {
+    distance > if busy { DESPAWN_BUSY } else { DESPAWN }
+}
 
 /// Every graphic kit by id (parsed), and those loaded so far.
 #[derive(Resource, Default)]
@@ -1032,6 +1040,7 @@ fn despawn_actors(
     actors: Query<(Entity, &StoryActor, &Transform, Option<&crate::npc::Npc>)>,
     mut called: ResMut<CalledIn>,
     mut arrivals: ResMut<Arrivals>,
+    mut placements: ResMut<crate::story::EntityPlacements>,
     mut commands: Commands,
 ) {
     let Some(host) = host else { return };
@@ -1046,13 +1055,24 @@ fn despawn_actors(
         let watched_body = a.dead && host.story.watches_entity(a.id);
         // (Nor one riding, or about to: he goes with his vehicle.)
         let aboard = a.seated || seats.boarding(a.id).is_some();
-        if gone || !loaded || (t.translation.distance(pt.translation) > DESPAWN && !watched_body && !aboard) {
+        let busy = a.task.as_ref().is_some_and(|t| !t.own);
+        if gone || !loaded || (too_far(t.translation.distance(pt.translation), busy) && !watched_body && !aboard) {
             commands.entity(e).despawn();
+            let left_alive = loaded && !a.dead && !host.story.is_dead(a.id);
             // Called in and left behind alive: back when the player is.
-            if let Some(mut entry) = called.0.remove(&a.id).filter(|_| loaded && !a.dead && !host.story.is_dead(a.id)) {
-                entry.pos = crate::data::to_dunia(t.translation - Vec3::Y * HALF_HEIGHT);
-                debug!("story: called-in {} ({}) left behind at {:.0}", entry.name, a.id, t.translation);
-                arrivals.0.push((entry, npc.and_then(|n| n.last_known)));
+            if let Some(mut entry) = called.0.remove(&a.id) {
+                if left_alive {
+                    entry.pos = crate::data::to_dunia(t.translation - Vec3::Y * HALF_HEIGHT);
+                    debug!("story: called-in {} ({}) left behind at {:.0}", entry.name, a.id, t.translation);
+                    arrivals.0.push((entry, npc.and_then(|n| n.last_known)));
+                }
+            } else if left_alive && !gone {
+                // (One of the story's own likewise, where he was and not
+                // where he is first set down: WIL_050's captor, got out of
+                // the convoy's truck 180 m off, came back beside the player,
+                // and the beating he was to be at never went on.)
+                debug!("story actor {}: left behind at {:.0}", a.id, t.translation);
+                placements.place(a.id, t.with_translation(t.translation - Vec3::Y * HALF_HEIGHT));
             }
         }
     }
@@ -1703,6 +1723,15 @@ mod tests {
         // Sam is spared the player's shots (not others').
         let sam = data.entities[&2074868928208701670].component("CFCXCountersComponentAI").and_then(|c| crate::combat::Invincible::from_counters(c)).unwrap();
         assert!(sam.spares(true, false) && !sam.spares(false, true));
+    }
+
+    /// One carrying out a script's action stays where an idle one would
+    /// have left the world, but not however far off.
+    #[test]
+    fn one_at_a_scripts_action_is_kept_further_off() {
+        assert!(!too_far(170.0, false) && !too_far(170.0, true));
+        assert!(too_far(185.0, false) && !too_far(185.0, true));
+        assert!(too_far(450.0, true));
     }
 
     /// An event point puts its army's soldiers within reach on to the
