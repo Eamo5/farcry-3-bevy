@@ -216,6 +216,7 @@ impl Plugin for PlayerPlugin {
             .add_systems(OnExit(crate::menu::GameState::Loading), load_body)
             .add_systems(Startup, spawn_player.in_set(PlayerSpawn))
             .add_systems(Update, (player_look, place_on_ground, climb_course, player_move, scripted_walk_log, footsteps).chain())
+            .add_systems(First, keep_finite)
             .add_systems(PreUpdate, slide_test.after(crate::controls::update_actions))
             .add_systems(Update, teleport_test.run_if(in_state(crate::menu::GameState::Playing)));
     }
@@ -1590,8 +1591,47 @@ pub(crate) fn player_move(
             p.grounded = !p.swimming;
         }
     }
+    if !new_pos.is_finite() || !new_vel.is_finite() {
+        warn!("player: the move from {:?} at {:?} over {dt} s came to {new_pos:?}, {new_vel:?}; he stays where he was", t.translation, p.velocity);
+        p.velocity = Vec3::ZERO;
+        return;
+    }
     t.translation = new_pos;
     p.velocity = new_vel;
+}
+
+/// Puts back what of the player's place, speed and view is no number, from
+/// `last` (his place and view while they were), which else follows them.
+/// Whether anything had to be.
+fn mend(t: &mut Transform, p: &mut Player, last: &mut Option<(Transform, f32, f32)>) -> bool {
+    if t.is_finite() && p.velocity.is_finite() && p.yaw.is_finite() && p.pitch.is_finite() {
+        *last = Some((*t, p.yaw, p.pitch));
+        return false;
+    }
+    if let Some((at, yaw, pitch)) = *last {
+        *t = at;
+        (p.yaw, p.pitch) = (yaw, pitch);
+    }
+    p.velocity = Vec3::ZERO;
+    true
+}
+
+/// Each frame, before anything goes by where the player is: a place that is
+/// no number fails every check of distance, and the whole island's
+/// characters came into the world at once (HOY_020, a mission just failed).
+fn keep_finite(mut players: Query<(&mut Transform, &mut Player)>, mut last: Local<Option<(Transform, f32, f32)>>) {
+    let Ok((mut t, mut p)) = players.single_mut() else { return };
+    let (at, turn, velocity, yaw, pitch) = (t.translation, t.rotation, p.velocity, p.yaw, p.pitch);
+    if mend(&mut t, &mut p, &mut last) {
+        warn!(
+            "player: at {at:?} turned {turn:?}, velocity {velocity:?}, yaw {yaw}, pitch {pitch} (spawning {}, driving {}, mounted {}, {:?}); back to {:?}",
+            p.spawning,
+            p.driving,
+            p.mounted.is_some(),
+            p.air,
+            t.translation
+        );
+    }
 }
 
 /// Compare progress along the requested direction, using a relative margin.
@@ -1835,4 +1875,32 @@ fn teleport_test(time: Res<Time>, mut done: Local<bool>, mut players: Query<(&mu
     p.velocity = Vec3::ZERO;
     *done = true;
     info!("teleport test: the player put at {:?}", [v[1], v[2], v[3]]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A place, speed or view that is no number is put back to the last that
+    /// was one; a good one is left be, and is what is gone back to.
+    #[test]
+    fn a_place_that_is_no_number_is_put_back() {
+        let (mut t, mut p, mut last) = (Transform::from_xyz(1.0, 2.0, 3.0), test_player(), None);
+        p.yaw = 0.5;
+        assert!(!mend(&mut t, &mut p, &mut last));
+
+        t.translation.x = f32::NAN;
+        p.velocity.y = f32::INFINITY;
+        assert!(mend(&mut t, &mut p, &mut last));
+        assert_eq!(t.translation, Vec3::new(1.0, 2.0, 3.0));
+        assert_eq!(p.velocity, Vec3::ZERO);
+
+        p.yaw = f32::NAN;
+        assert!(mend(&mut t, &mut p, &mut last));
+        assert_eq!(p.yaw, 0.5);
+
+        t.translation.x = 9.0;
+        assert!(!mend(&mut t, &mut p, &mut last));
+        assert_eq!(last.map(|l| l.0.translation.x), Some(9.0));
+    }
 }
