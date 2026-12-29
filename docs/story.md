@@ -5473,6 +5473,12 @@ basement the door step took him from his seat mid-hand to a door upstairs.
 Sat at one he now counts as held (`StoryHost::autopilot_held`), as he does in
 the drinking game, for the door, resupply, alarm and vehicle steps too.
 
+HOY_040's player was set down on the storey below his chair as each hand's
+scene ended, 4 m under the table, and stayed there: the seat held him only
+sideways. It now keeps his height too (`poker::seat_height`). He is still
+set down low first, and put back at once; the scene's end is where that
+could be mended.
+
 ## Specific gameplays the game doesn't play
 
 Only the autopilot used to end a specific gameplay the game doesn't play

@@ -1390,6 +1390,18 @@ fn hold_controls(poker: Res<PokerTable>, mut actions: ResMut<ActionState>) {
     actions.hold(Action::Crouch);
 }
 
+/// How far (m) from his chair's floor a seated player may be before he is
+/// put back on it.
+const SEAT_DRIFT: f32 = 0.8;
+
+/// The height a seated player is kept at: his own while about his chair's
+/// floor, else on it. (Set down again as a hand's scene ended, HOY_040's was
+/// put on the storey below, 4 m under the table.)
+fn seat_height(now: f32, floor: f32) -> f32 {
+    let seated = floor + HALF_HEIGHT;
+    if (now - seated).abs() > SEAT_DRIFT { seated } else { now }
+}
+
 /// The player kept at their seat.
 fn hold_seat(poker: Res<PokerTable>, mut players: Query<(&mut Transform, &mut Player)>) {
     let Some(game) = poker.game.as_ref().filter(|g| g.seated) else { return };
@@ -1400,6 +1412,14 @@ fn hold_seat(poker: Res<PokerTable>, mut players: Query<(&mut Transform, &mut Pl
     let at = chair + away * SEAT_BACK;
     t.translation.x = at.x;
     t.translation.z = at.z;
+    // (Not while he waits for the floor to stream in.)
+    if !p.spawning {
+        let y = seat_height(t.translation.y, at.y);
+        if y != t.translation.y {
+            debug!("poker: the player back at his seat, from {:.2} to {y:.2}", t.translation.y);
+            t.translation.y = y;
+        }
+    }
     p.velocity = Vec3::ZERO;
 }
 
@@ -1826,6 +1846,17 @@ fn pose_players(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A seated player on the storey below is put back at his chair; one
+    /// settled a little off its floor is left be.
+    #[test]
+    fn a_seated_player_keeps_to_his_chairs_floor() {
+        let floor = 132.3;
+        let seated = floor + HALF_HEIGHT;
+        assert_eq!(seat_height(128.98, floor), seated);
+        assert_eq!(seat_height(seated + 3.0, floor), seated);
+        assert_eq!(seat_height(seated - 0.3, floor), seated - 0.3);
+    }
 
     /// The computer players' moves by way of playing, the expert's own
     /// names where they differ.
