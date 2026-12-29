@@ -5227,9 +5227,12 @@ there checkpoint after checkpoint for an hour:
   ten minutes: the wreck step, finding nowhere to stand by the convoy's rear
   4x4, gave it up without having moved, and seconds later "went back" from it,
   to a spot off the truck. Never gone, it now has nowhere to come back from.
-  Once it was the step for rounds, to a dropped gun: a failure within 0.5 s of
-  that keeps the autopilot where it is, dry or not, under the objective
-  (`ROUNDS_EVENT`; not seen at work yet). From B20's checkpoint with nothing
+  Once it was the step for rounds, to a dropped gun: a failure within 0.15 s of
+  that (`FETCH_AT_ONCE`), nothing else to blame, keeps the autopilot where it
+  is, dry or not, under the objective (`ROUNDS_EVENT`), until the story has
+  been quiet for a minute. (At 0.5 s, and for good, it was learned wrongly in
+  JAS_200, whose time ran out just after a body was searched: "Find an RPG"
+  then stood still for nineteen minutes.) From B20's checkpoint with nothing
   learned the block completed in two minutes.
 
 ## BNG_030 to CIT_020: the cave, the convoy's fire, Willis's tracker

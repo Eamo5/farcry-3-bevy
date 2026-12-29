@@ -4098,7 +4098,9 @@ fn run_story(
                 }
                 // (A few seconds on too: CIT_060's brief fails one stepped
                 // into its stuck-below region after a 4 s warning.)
+                let mut blamed = false;
                 if let Some((id, event, _)) = host.failure_culprit(now, FAILED_WITHIN) {
+                    blamed = true;
                     info!("story autopilot: {event} {} failed the mission; left alone from now", host.story.data().name_of(id).unwrap_or("?"));
                     learn_fatal(&mut host.fatal, id, event, host.objective_before);
                 }
@@ -4106,11 +4108,15 @@ fn run_story(
                 // gone after from the water tower, took the player off the
                 // vantage point he was to keep, failing B20 as it began.)
                 if let Some((id, ..)) = host.last_wreck.take_if(|w| now - w.2 < FAILED_WITHIN && (now - w.1 > WRECK_BLAMED_AFTER || now - w.1 < WRECK_AT_ONCE)) {
+                    blamed = true;
                     info!("story autopilot: going after {} failed the mission; left alone under it from now", host.story.data().name_of(id).unwrap_or("?"));
                     learn_fatal(&mut host.fatal, id, "wreck".into(), host.objective_before);
                 }
-                // (Or off for rounds: the same tower, left for a dropped gun.)
-                if host.last_fetch.take_if(|at| now - *at < WRECK_AT_ONCE).is_some() {
+                // (Or off for rounds: the same tower, left for a dropped gun.
+                // At once, and with nothing else to blame: JAS_200's time ran
+                // out half a second after a body was searched, and the RPG it
+                // asks for was never gone to again.)
+                if host.last_fetch.take().is_some_and(|at| now - at < FETCH_AT_ONCE) && !blamed {
                     info!("story autopilot: going off for rounds failed the mission; stays, dry or not, under it from now");
                     learn_fatal(&mut host.fatal, PROVOKE, ROUNDS_EVENT.into(), host.objective_before);
                 }
@@ -5998,6 +6004,11 @@ const PROVOKE: u64 = 0;
 const PROVOKE_EVENT: &str = "provoke";
 /// And for one under which it doesn't go off for rounds.
 const ROUNDS_EVENT: &str = "rounds";
+/// How soon (s) after going off for rounds a mission failing is put down to
+/// it (the water tower's took 0.03), and how long the story may go quiet
+/// before it goes off for them after all.
+const FETCH_AT_ONCE: f32 = 0.15;
+const STAY_DRY_GIVE_UP: f32 = 60.0;
 /// How long the story is quiet before the autopilot leaves a region a
 /// mission waits for the player to leave (short of the 25 s after which
 /// it steps into triggers it used again).
@@ -7759,7 +7770,7 @@ fn autopilot_loot(
     };
     let out_of_rounds = guns().all(|s| s.mag + s.reserve < inventory.defs[s.def].magazine.max(1));
     let dry = guns().all(|s| s.mag + s.reserve == 0);
-    if out_of_rounds && (host.quiet > 4.0 || dry) && !on_call && !fixed && !host.left_alone(PROVOKE, ROUNDS_EVENT) {
+    if out_of_rounds && (host.quiet > 4.0 || dry) && !on_call && !fixed && (host.quiet > STAY_DRY_GIVE_UP || !host.left_alone(PROVOKE, ROUNDS_EVENT)) {
         // (Dry, further: CIT_020's chase ended with the rifle empty and the
         // convoy's dead well off.)
         let ammo_reach = if dry { AMMO_SEARCH_DRY } else { AMMO_SEARCH };
