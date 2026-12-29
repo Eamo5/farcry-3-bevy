@@ -4377,7 +4377,9 @@ needed more of it:
   flamethrower's sticky fire (`sticky_fire::Burning::put_out`; it would have
   lit the ground again), an alarm box switched off or sounding
   (`StoryAlarms::reset`), and a syringe at work, which the save had given
-  back as well (`Boosts::reset`).
+  back as well (`Boosts::reset`). Reinforcements still on their way go too,
+  and the helicopters in the world: one overhead at a death flew on into the
+  retry.
 * **The drug boat.** B30 sets up the pirates' boat with a
   `VehicleDamageListener`, and B40 ("Destroy the boat") is done once it
   burns (`bDrugBoatDestroyed`); it sails off along its path as B40 starts.

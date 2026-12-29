@@ -2646,6 +2646,7 @@ fn run_story(
             detection,
             mut env_overrides,
             (mut fires, mut burnable, mut sticky, mut alarms, mut boosts),
+            (mut arrivals, mut flights, mut story_rides, flown),
         ),
     ): (
         MessageWriter<crate::progression::XpGain>,
@@ -2693,6 +2694,12 @@ fn run_story(
                 ResMut<crate::sticky_fire::Burning>,
                 ResMut<crate::story_alarms::StoryAlarms>,
                 ResMut<crate::syringes::Boosts>,
+            ),
+            (
+                ResMut<crate::story_actors::Arrivals>,
+                ResMut<crate::story_helis::Flights>,
+                ResMut<crate::story_rides::Rides>,
+                Query<Entity, With<crate::story_helis::Heli>>,
             ),
         ),
     ),
@@ -2926,7 +2933,17 @@ fn run_story(
             for e in &checkpoint_actors {
                 commands_out.entity(e).despawn();
             }
-            info!("story checkpoint: reset {reset_count} mission/wildlife actors");
+            // (And the men called in and still on their way, with what brings
+            // them: a helicopter overhead at a death flew on into the retry.)
+            host.reinforcements.clear();
+            arrivals.0.clear();
+            flights.0.clear();
+            story_rides.0.clear();
+            let heli_count = flown.iter().count();
+            for e in &flown {
+                commands_out.entity(e).despawn();
+            }
+            info!("story checkpoint: reset {reset_count} mission/wildlife actors, {heli_count} helicopters");
             // (Not after giving up a mission: he goes on where he is.)
             let in_place = std::mem::take(&mut host.reload_in_place);
             let data = host.story.data();
