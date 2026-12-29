@@ -5223,7 +5223,14 @@ there checkpoint after checkpoint for an hour:
   for the step before (right for a death, which a leaving can't cause at
   once). For a mission failed, leaving counts at once as entering and using
   do (`StoryHost::failure_culprit`); the leave was learned after its first
-  failure and CIT_020 completed.
+  failure and CIT_020 completed. In the seventh line it failed so six times in
+  ten minutes: the wreck step, finding nowhere to stand by the convoy's rear
+  4x4, gave it up without having moved, and seconds later "went back" from it,
+  to a spot off the truck. Never gone, it now has nowhere to come back from.
+  Once it was the step for rounds, to a dropped gun: a failure within 0.5 s of
+  that keeps the autopilot where it is, dry or not, under the objective
+  (`ROUNDS_EVENT`; not seen at work yet). From B20's checkpoint with nothing
+  learned the block completed in two minutes.
 
 ## BNG_030 to CIT_020: the cave, the convoy's fire, Willis's tracker
 

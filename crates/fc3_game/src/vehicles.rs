@@ -1661,6 +1661,12 @@ fn autopilot_wreck(
         spots.sort_by(|a, b| a.0.total_cmp(&b.0));
         let Some(&(_, feet)) = spots.get(state.3 as usize % spots.len().max(1)) else {
             info!("story autopilot: nowhere dry within {reach:.0} m of {id}; left a while");
+            // (Never gone, he has nowhere to come back from: CIT_020's water
+            // tower, too far from the convoy to go back to, was left for a
+            // spot off the truck, "Left the vantage point.")
+            if came_from.is_some_and(|(_, from)| from.distance(t.translation - Vec3::Y * HALF_HEIGHT) < 1.0) {
+                *came_from = None;
+            }
             given_up.insert(id, now + WRECK_AGAIN);
             host.autopilot_wrecking = false;
             *at = None;

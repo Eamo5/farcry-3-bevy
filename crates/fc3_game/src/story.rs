@@ -1272,6 +1272,8 @@ pub struct StoryHost {
     /// `Detected!`) has it left alone under that objective from then on;
     /// not one failing as it began (the boss's 4x4 got away first).
     pub last_wreck: Option<(u64, f32, f32)>,
+    /// When the autopilot last went off for rounds, to a gun or a body.
+    last_fetch: Option<f32>,
     /// When a script opened a shop (`StartUIInteraction`), till it closes.
     pub ui_interaction: Option<f32>,
     /// Spent arrows lying about to be cleared (`DeleteAllArrowPickups`).
@@ -1626,6 +1628,7 @@ impl StoryHost {
             autopilot_burning: false,
             autopilot_wrecking: false,
             last_wreck: None,
+            last_fetch: None,
             ui_interaction: None,
             sweep_arrows: false,
             abandoned_at: None,
@@ -4106,6 +4109,11 @@ fn run_story(
                     info!("story autopilot: going after {} failed the mission; left alone under it from now", host.story.data().name_of(id).unwrap_or("?"));
                     learn_fatal(&mut host.fatal, id, "wreck".into(), host.objective_before);
                 }
+                // (Or off for rounds: the same tower, left for a dropped gun.)
+                if host.last_fetch.take_if(|at| now - *at < WRECK_AT_ONCE).is_some() {
+                    info!("story autopilot: going off for rounds failed the mission; stays, dry or not, under it from now");
+                    learn_fatal(&mut host.fatal, PROVOKE, ROUNDS_EVENT.into(), host.objective_before);
+                }
                 let text = text.map(|t| plain(&t)).unwrap_or_default();
                 ui.banner = Some((format!("Mission failed\n{text}"), 5.0));
                 ui.cards.push(MissionCard::Failed { text, quest });
@@ -5988,6 +5996,8 @@ const HOLD_FIRE_GIVE_UP: f32 = 60.0;
 /// foes not yet fighting, or being seen, failed it).
 const PROVOKE: u64 = 0;
 const PROVOKE_EVENT: &str = "provoke";
+/// And for one under which it doesn't go off for rounds.
+const ROUNDS_EVENT: &str = "rounds";
 /// How long the story is quiet before the autopilot leaves a region a
 /// mission waits for the player to leave (short of the 25 s after which
 /// it steps into triggers it used again).
@@ -7749,7 +7759,7 @@ fn autopilot_loot(
     };
     let out_of_rounds = guns().all(|s| s.mag + s.reserve < inventory.defs[s.def].magazine.max(1));
     let dry = guns().all(|s| s.mag + s.reserve == 0);
-    if out_of_rounds && (host.quiet > 4.0 || dry) && !on_call && !fixed {
+    if out_of_rounds && (host.quiet > 4.0 || dry) && !on_call && !fixed && !host.left_alone(PROVOKE, ROUNDS_EVENT) {
         // (Dry, further: CIT_020's chase ended with the rifle empty and the
         // convoy's dead well off.)
         let ammo_reach = if dry { AMMO_SEARCH_DRY } else { AMMO_SEARCH };
@@ -7784,6 +7794,7 @@ fn autopilot_loot(
                 *last = Some((p.id, "rounds"));
             }
             teleport(&mut at, &mut player, to_dunia(gt.translation()), 0.0);
+            host.last_fetch = Some(now);
             host.reset_quiet();
             return;
         }
@@ -7823,6 +7834,7 @@ fn autopilot_loot(
                 let mut feet = nt.translation + (at.translation - nt.translation).with_y(0.0).normalize_or(Vec3::Z) * 0.9;
                 feet.y = feet_near(&spatial, &heights, me, feet, nt.translation.y).max(nt.translation.y - crate::player::HALF_HEIGHT - 0.5);
                 teleport(&mut at, &mut player, to_dunia(feet), 0.0);
+                host.last_fetch = Some(now);
                 host.reset_quiet();
                 return;
             }
