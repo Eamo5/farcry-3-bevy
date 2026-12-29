@@ -9,7 +9,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use avian3d::physics_transform::{PhysicsTransformConfig, PhysicsTransformSystems};
 use avian3d::prelude::*;
+use avian3d::schedule::LastPhysicsTick;
 use bevy::prelude::*;
 use fc3_formats::terrain::{SectorCoord, TerrainSector, GRID, SECTOR_SIZE};
 
@@ -34,6 +36,9 @@ impl Plugin for WorldPhysicsPlugin {
             // colliders and the story's people about. Our spatial queries
             // run outside the physics step.)
             .insert_resource(collider_tree_optimization())
+            .insert_resource(PhysicsTransformConfig { transform_to_position: sync_all(), ..default() })
+            .add_systems(FixedPostUpdate, moved_to_position.in_set(PhysicsTransformSystems::TransformToPosition).run_if(|| !sync_all()))
+            .add_systems(FixedPostUpdate, check_synced.in_set(PhysicsTransformSystems::TransformToPosition).after(moved_to_position).run_if(|| std::env::var_os("FC3_SYNC_CHECK").is_some()))
             .init_resource::<ModelColliders>()
             .add_systems(OnExit(crate::menu::GameState::Loading), load_intangible)
             .add_systems(
@@ -48,6 +53,121 @@ impl Plugin for WorldPhysicsPlugin {
 
 fn collider_tree_optimization() -> avian3d::collider_tree::ColliderTreeOptimization {
     avian3d::collider_tree::ColliderTreeOptimization { optimize_in_place: true, ..default() }
+}
+
+/// `FC3_SYNC_ALL=1` (to compare): Avian's own copying of transforms to the
+/// bodies, over every one of them each step.
+fn sync_all() -> bool {
+    static ALL: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("FC3_SYNC_ALL").is_some());
+    *ALL
+}
+
+/// Copies the transforms that changed since the last step to their bodies, in
+/// place of Avian's `transform_to_position`, which looks at every body each
+/// step (some 19,600 at the pier, 24 of them moving). As there, a position or
+/// rotation set directly since the last step is left as it was set.
+#[allow(clippy::type_complexity)]
+fn moved_to_position(
+    mut bodies: Query<(&GlobalTransform, &mut Position, &mut Rotation), Or<(Changed<GlobalTransform>, Added<Position>)>>,
+    last_step: Res<LastPhysicsTick>,
+    ticks: bevy::ecs::system::SystemChangeTick,
+) {
+    // (Avian's: 0.01 mm, a tenth of a degree.)
+    const MOVED: f32 = 1e-5;
+    let turned = 0.1f32.to_radians();
+    let first = last_step.0.get() == 0;
+    for (transform, mut position, mut rotation) in &mut bodies {
+        let (_, to_rotation, to) = transform.to_scale_rotation_translation();
+        let set = |added: bool, changed: bevy::ecs::change_detection::Tick| !first && !added && changed.is_newer_than(last_step.0, ticks.this_run());
+        if !set(position.is_added(), position.last_changed()) && position.0.distance_squared(to) > MOVED * MOVED {
+            position.0 = to;
+        }
+        let to_rotation = Rotation::from(to_rotation);
+        if !set(rotation.is_added(), rotation.last_changed()) && rotation.angle_between(to_rotation).abs() > turned {
+            *rotation = to_rotation;
+        }
+    }
+}
+
+/// `FC3_SYNC_CHECK=1`: after `moved_to_position`, the bodies Avian's own
+/// would still have moved (none should be), every 10 s and as they come.
+fn check_synced(
+    bodies: Query<(Entity, &GlobalTransform, Ref<Position>, Option<&Name>)>,
+    last_step: Res<LastPhysicsTick>,
+    ticks: bevy::ecs::system::SystemChangeTick,
+    mut seen: Local<(u64, u64)>,
+) {
+    let mut left = 0;
+    for (e, transform, position, name) in &bodies {
+        let set = !position.is_added() && position.last_changed().is_newer_than(last_step.0, ticks.this_run());
+        let off = position.0.distance(transform.translation());
+        if !set && off > 1e-4 {
+            left += 1;
+            if seen.1 + left <= 20 {
+                warn!("sync check: {e} {name:?} left {off:.4} m behind at {:?}", position.0);
+            }
+        }
+    }
+    seen.0 += 1;
+    seen.1 += left;
+    if seen.0 % 640 == 0 {
+        info!("sync check: {} steps over {} bodies, {} left behind", seen.0, bodies.iter().len(), seen.1);
+    }
+}
+
+#[cfg(test)]
+mod sync_tests {
+    use super::*;
+
+    /// Each way's time a step over the pier's still bodies (`--ignored`).
+    #[test]
+    #[ignore]
+    fn time_of_each_way() {
+        for ours in [false, true] {
+            let mut app = App::new();
+            app.init_resource::<LastPhysicsTick>().init_resource::<PhysicsLengthUnit>();
+            if ours {
+                app.add_systems(Update, moved_to_position);
+            } else {
+                app.add_systems(Update, avian3d::physics_transform::transform_to_position);
+            }
+            app.add_systems(Last, |mut last: ResMut<LastPhysicsTick>, t: bevy::ecs::system::SystemChangeTick| last.0 = t.this_run());
+            for i in 0..19_600 {
+                let t = Transform::from_xyz(i as f32, 2.0, 3.0).with_rotation(Quat::from_rotation_y(i as f32));
+                app.world_mut().spawn((GlobalTransform::from(t), Position(t.translation), Rotation::from(t.rotation)));
+            }
+            (0..50).for_each(|_| app.update());
+            let start = std::time::Instant::now();
+            (0..500).for_each(|_| app.update());
+            println!("{}: {:.4} ms a step", if ours { "moved only" } else { "every body" }, start.elapsed().as_secs_f64() * 2.0);
+        }
+    }
+    #[test]
+    fn bodies_follow_moved_transforms_and_keep_what_was_set() {
+        let mut app = App::new();
+        app.init_resource::<LastPhysicsTick>().add_systems(
+            Update,
+            (moved_to_position, |mut last: ResMut<LastPhysicsTick>, t: bevy::ecs::system::SystemChangeTick| last.0 = t.this_run()).chain(),
+        );
+        let at = |x: f32| GlobalTransform::from(Transform::from_xyz(x, 2.0, 3.0).with_rotation(Quat::from_rotation_y(x)));
+        let e = app.world_mut().spawn((at(1.0), Position::default(), Rotation::default())).id();
+        let x = |app: &App| app.world().get::<Position>(e).unwrap().0.x;
+        app.update();
+        assert_eq!(x(&app), 1.0, "a new body goes where it is");
+        app.update();
+        *app.world_mut().get_mut::<GlobalTransform>(e).unwrap() = at(1.5);
+        app.update();
+        assert_eq!(x(&app), 1.5, "a moved one follows");
+        assert!(app.world().get::<Rotation>(e).unwrap().angle_between(Rotation::from(Quat::from_rotation_y(1.5))).abs() < 1e-3);
+        // Set directly, with its transform moved too: as it was set.
+        app.world_mut().get_mut::<Position>(e).unwrap().0.x = 9.0;
+        *app.world_mut().get_mut::<GlobalTransform>(e).unwrap() = at(2.0);
+        app.update();
+        assert_eq!(x(&app), 9.0, "one set directly stays");
+        *app.world_mut().get_mut::<GlobalTransform>(e).unwrap() = at(2.5);
+        app.update();
+        assert_eq!(x(&app), 2.5, "and follows again after");
+    }
 }
 
 /// Marks the child entity holding a terrain sector's heightfield.

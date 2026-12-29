@@ -118,6 +118,18 @@ without going anywhere, and couldn't jump out (one of BAM_040's falling
 pieces held him twenty minutes). Touching something and falling, but within
 5 cm of one place for 0.5 s, he now stands (`Wedge`), with no landing's hurt.
 
+## Bodies and transforms
+
+Avian copies every body's transform to its position before each step, moved or
+not: at the pier, some 19,600 static bodies and 24 that move, two to five
+times a frame. `moved_to_position` takes its place (Avian's is turned off by
+`PhysicsTransformConfig`) and looks only at those whose transform changed since
+the last step, and new ones; a position set directly is left as set, as there.
+Over 19,600 still bodies a step's copying takes 0.09 ms, where it took 0.6
+(`time_of_each_way`, an ignored test). `FC3_SYNC_ALL=1` goes back to Avian's to
+compare. `FC3_SYNC_CHECK=1` looks at every body after each step and names any
+Avian's would still have moved: none in 45,440 steps of CIT_020 and JAS_200.
+
 ## Havok packfiles (`<model stem>.hkx`)
 
 Most world models ship a Havok 2010.2 binary packfile beside the `.xbg`
