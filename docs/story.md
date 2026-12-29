@@ -5475,9 +5475,12 @@ the drinking game, for the door, resupply, alarm and vehicle steps too.
 
 HOY_040's player was set down on the storey below his chair as each hand's
 scene ended, 4 m under the table, and stayed there: the seat held him only
-sideways. It now keeps his height too (`poker::seat_height`). He is still
-set down low first, and put back at once; the scene's end is where that
-could be mended.
+sideways. It now keeps his height too (`poker::seat_height`). What put him
+there was the scene's end: the body is placed as if he stood under the
+camera, so one sitting has his feet under the floor, and the next surface
+down was the storey below. With none within 1.2 m the floor is now looked
+for a little higher at a time (`player::floor_height`), before the chair on
+it is reached. He comes to 0.3 m under where he first sat.
 
 ## Specific gameplays the game doesn't play
 

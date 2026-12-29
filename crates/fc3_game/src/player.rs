@@ -939,8 +939,9 @@ fn place_on_ground(
         // Probe near the requested feet, not above the head: an overhead
         // doorway/roof is not the floor of an indoor checkpoint.
         let origin = saved_height_probe(t.translation);
-        if let Some(h) = spatial.cast_ray(origin, Dir3::NEG_Y, 10.0, true, &filter) {
-            t.translation.y = origin.y - h.distance + HALF_HEIGHT + 0.05;
+        let below = |from: Vec3| spatial.cast_ray(from, Dir3::NEG_Y, 10.0, true, &filter).map(|h| h.distance);
+        if let Some(floor) = floor_height(origin.y, |y| below(origin.with_y(y))) {
+            t.translation.y = floor + HALF_HEIGHT + 0.05;
             p.velocity = Vec3::ZERO;
             p.spawning = false;
             p.keep_height = false;
@@ -986,6 +987,26 @@ fn place_on_ground(
     p.spawning = false;
     p.spawned_at = time.elapsed_secs();
     info!("player placed on ground at {:?}", t.translation);
+}
+
+/// The floor for one set down with his feet about `from` (the probe's
+/// height), `below` telling how far under a height the next surface is. One
+/// a storey down is taken only if there is none just over his feet: a scene
+/// that sat him down leaves them under the floor (HOY_040's poker table).
+/// Looked for a little higher at a time, so that the floor comes before the
+/// chair on it.
+fn floor_height(from: f32, below: impl Fn(f32) -> Option<f32>) -> Option<f32> {
+    let first = below(from)?;
+    if first > 1.2 {
+        for i in 1..=6 {
+            let y = from + i as f32 * 0.2;
+            // (Nought: still inside the floor.)
+            if let Some(d) = below(y).filter(|d| (1e-3..=0.25).contains(d)) {
+                return Some(y - d);
+            }
+        }
+    }
+    Some(from - first)
 }
 
 fn saved_height_probe(centre: Vec3) -> Vec3 {
@@ -1880,6 +1901,19 @@ fn teleport_test(time: Res<Time>, mut done: Local<bool>, mut players: Query<(&mu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Feet left under a floor find that floor, not the storey below nor the
+    /// chair on it; on a floor, or well over one, the next surface down.
+    #[test]
+    fn feet_under_a_floor_find_it() {
+        // (Surfaces from the top: a chair, its floor, the storey below.)
+        let below = |y: f32| [133.2f32, 132.36, 128.03].into_iter().find(|s| *s <= y).map(|s| y - s);
+        let near = |a: Option<f32>, b: f32| a.is_some_and(|a| (a - b).abs() < 1e-3);
+        assert!(near(floor_height(132.0, below), 132.36));
+        assert!(near(floor_height(132.5, below), 132.36));
+        assert!(near(floor_height(130.5, below), 128.03));
+        assert_eq!(floor_height(120.0, below), None);
+    }
 
     /// A place, speed or view that is no number is put back to the last that
     /// was one; a good one is left be, and is what is gone back to.
