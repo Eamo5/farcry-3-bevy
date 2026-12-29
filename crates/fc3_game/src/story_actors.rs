@@ -1044,13 +1044,18 @@ fn despawn_actors(
     mut called: ResMut<CalledIn>,
     mut arrivals: ResMut<Arrivals>,
     mut placements: ResMut<crate::story::EntityPlacements>,
+    (time, mut listened): (Res<Time>, Local<(f32, HashSet<u64>)>),
     mut commands: Commands,
 ) {
     let Some(host) = host else { return };
     let Ok(pt) = players.single() else { return };
     let data = host.story.data();
-    // (Found only once one is far enough off for it to matter.)
-    let mut listened: Option<HashSet<u64>> = None;
+    // (Found only once one is far enough off for it to matter, and then
+    // twice a second: it goes through every listener.)
+    let now = time.elapsed_secs();
+    if now >= listened.0 && actors.iter().any(|(_, a, t, _)| !a.dead && too_far(t.translation.distance(pt.translation), false)) {
+        *listened = (now + 0.5, host.story.listened_members());
+    }
     for (e, a, t, npc) in &actors {
         let layer = data.entities.get(&a.id).map(|x| x.layer).unwrap_or(fc3_formats::world::DEFAULT_MISSION_LAYER);
         let gone = layer != fc3_formats::world::DEFAULT_MISSION_LAYER && !layers.present.contains(&layer);
@@ -1062,7 +1067,7 @@ fn despawn_actors(
         let aboard = a.seated || seats.boarding(a.id).is_some();
         let distance = t.translation.distance(pt.translation);
         let busy = a.task.as_ref().is_some_and(|t| !t.own)
-            || (too_far(distance, false) && !a.dead && listened.get_or_insert_with(|| host.story.listened_members()).contains(&a.id));
+            || (!a.dead && listened.1.contains(&a.id));
         if gone || !loaded || (too_far(distance, busy) && !watched_body && !aboard) {
             commands.entity(e).despawn();
             let left_alive = loaded && !a.dead && !host.story.is_dead(a.id);
