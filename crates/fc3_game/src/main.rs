@@ -57,6 +57,7 @@ mod patrols;
 mod pawn_anims;
 mod physics;
 mod pickups;
+mod pipelines;
 mod player;
 mod riders;
 mod player_audio;
@@ -524,6 +525,7 @@ fn main() {
             birds::BirdsPlugin,
             world_fx::WorldFxPlugin,
         ))
+        .add_plugins(pipelines::PipelinesPlugin)
         .add_plugins(vine_puff::VinePuffPlugin)
         .add_plugins(authored_fx::AuthoredFxPlugin)
         .add_plugins(story_fx::StoryFxPlugin)

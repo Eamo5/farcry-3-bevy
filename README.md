@@ -443,7 +443,8 @@ On an RTX 5070 Ti at 1600x900 with High settings, the busiest outposts run at ab
   slower than Bevy's own buffer per mesh and was dropped.)
 
 Shader pipelines compile in the background, so a new material can appear a moment late but does not
-stall the frame. Streaming spawns at most 500 vegetation instances and one sector of objects a
+stall the frame. The loading screen waits for those under way (`pipelines.rs`; `FC3_PIPELINE_DEBUG`
+logs how many, `FC3_LOADING_NO_PIPELINES` goes without the wait). Streaming spawns at most 500 vegetation instances and one sector of objects a
 frame (bursts of about a thousand entities had held the main thread up for 15 to 20 ms). Crossing
 the island at driving speed (with High effects: the game's bloom, ambient occlusion and depth of
 field) averages about 9 ms a frame on a quiet machine, the worst frame in most five-second spans

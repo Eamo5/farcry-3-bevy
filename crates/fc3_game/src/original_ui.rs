@@ -4942,7 +4942,12 @@ fn drive_loading(
     time: Res<Time<Real>>,
     game: Res<State<crate::menu::GameState>>,
     players: Query<&crate::player::Player>,
-    (terrain, objects, vegetation): (Res<crate::terrain::TerrainStreamer>, Res<crate::objects::ObjectStreamer>, Res<crate::vegetation::VegStreamer>),
+    (terrain, objects, vegetation, compiling): (
+        Res<crate::terrain::TerrainStreamer>,
+        Res<crate::objects::ObjectStreamer>,
+        Res<crate::vegetation::VegStreamer>,
+        Res<crate::pipelines::CompilingPipelines>,
+    ),
     mut shown: Local<LoadingShown>,
     mut commands: Commands,
     mut up: ResMut<LoadingUp>,
@@ -4991,7 +4996,10 @@ fn drive_loading(
             crate::camera::capture(&mut commands, path);
         }
     }
-    let settled = !spawning && terrain.pending_count() == 0 && objects.pending_count() == 0 && vegetation.pending_count() == 0;
+    // (Its pipelines in too: what draws with one still compiling isn't there
+    // to be seen. FC3_LOADING_NO_PIPELINES, for comparison, goes without.)
+    let drawn = compiling.count() == 0 || std::env::var_os("FC3_LOADING_NO_PIPELINES").is_some();
+    let settled = !spawning && drawn && terrain.pending_count() == 0 && objects.pending_count() == 0 && vegetation.pending_count() == 0;
     shown.calm = if settled { shown.calm + time.delta_secs() } else { 0.0 };
     let calm = if shown.starts_play { LOADING_CALM_START } else { LOADING_CALM };
     if (shown.calm > calm && now - since > LOADING_LEAST) || now - since > LOADING_MOST {
@@ -4999,7 +5007,7 @@ fn drive_loading(
         host.level_visible(HUD_LEVEL, *game.get() == crate::menu::GameState::Playing);
         shown.since = None;
         shown.waiting = 0.0;
-        debug!("original UI: loading screen down after {:.1} s", now - since);
+        debug!("original UI: loading screen down after {:.1} s, {} pipelines still compiling", now - since, compiling.count());
     }
 }
 

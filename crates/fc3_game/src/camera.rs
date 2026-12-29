@@ -737,7 +737,7 @@ fn auto_screenshot(
     terrain: Res<crate::terrain::TerrainStreamer>,
     objects: Res<crate::objects::ObjectStreamer>,
     vegetation: Res<crate::vegetation::VegStreamer>,
-    heights: Res<crate::terrain::Heightfield>,
+    (heights, compiling): (Res<crate::terrain::Heightfield>, Res<crate::pipelines::CompilingPipelines>),
     player: Query<&crate::player::Player>,
     game_state: Res<State<crate::menu::GameState>>,
     mut commands: Commands,
@@ -772,7 +772,13 @@ fn auto_screenshot(
     // While converting on first launch, capture the progress screen itself.
     let loading = *game_state.get() == crate::menu::GameState::Loading;
     let settled =
-        loading || spawned && terrain.pending_count() == 0 && objects.pending_count() == 0 && vegetation.pending_count() == 0 && !heights.sectors.is_empty();
+        loading
+            || spawned
+                && compiling.count() == 0
+                && terrain.pending_count() == 0
+                && objects.pending_count() == 0
+                && vegetation.pending_count() == 0
+                && !heights.sectors.is_empty();
     if !*taken && ((settled && time.elapsed_secs() > args.settle) || time.elapsed_secs() > args.settle + 60.0) {
         *taken = true;
         info!("capturing screenshot to {path}");
