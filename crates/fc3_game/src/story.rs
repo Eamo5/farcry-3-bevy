@@ -2444,8 +2444,10 @@ pub(crate) fn timer_text(timer: &fc3_story::Timer) -> String {
 /// Opens the story from the cache, from a save when given one.
 /// The story opened, from a save or new; `ids_from`, the last id the story it
 /// replaces gave out (0 for the session's first), for its own to go on past.
-fn open_story(root: &std::path::Path, save: Option<&fc3_story::save::StorySave>, ids_from: u64) -> Option<Story> {
-    let mut story = match Story::open(root) {
+/// With `like`, the story it replaces, that one's scripts and data are used
+/// again: reading them from the cache held a reload up for seconds.
+fn open_story(root: &std::path::Path, save: Option<&fc3_story::save::StorySave>, ids_from: u64, like: Option<&Story>) -> Option<Story> {
+    let mut story = match like.map_or_else(|| Story::open(root), Story::reopened) {
         Ok(s) => s,
         Err(e) => {
             warn!("the story could not start: {e:#} (convert the game again to include it)");
@@ -2509,7 +2511,7 @@ fn start_story(world: &mut World, mut tried: Local<bool>) {
         return;
     }
     let started = std::time::Instant::now();
-    let Some(story) = open_story(&root, saved.as_ref(), 0) else { return };
+    let Some(story) = open_story(&root, saved.as_ref(), 0, None) else { return };
     if let Some(mut menu) = world.get_resource_mut::<crate::progression::PauseMenu>() {
         let previous = std::mem::replace(&mut *menu, crate::progression::PauseMenu::from_story(&story));
         if continued {
@@ -2779,8 +2781,9 @@ fn run_story(
         let checkpoint = host.checkpoint.clone();
         // (Its ids go on past the last story's: the world keeps that one's
         // called-in men by theirs, their bodies, and the places they fight.)
-        if let Some(story) = open_story(&info.root, checkpoint.as_ref(), host.story.last_id()) {
-            info!("story: back to the last checkpoint");
+        let began = std::time::Instant::now();
+        if let Some(story) = open_story(&info.root, checkpoint.as_ref(), host.story.last_id(), Some(&host.story)) {
+            info!("story: back to the last checkpoint (opened in {:.0?})", began.elapsed());
             host.story = story;
             // (The scripts say again whether saving is off, and which
             // targets are on, as they replay.)

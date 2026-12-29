@@ -4383,6 +4383,10 @@ needed more of it:
   world with its crew once the player is 500 m off and no script watches it
   or them (`story_helis::left_behind`): WIL_050's hung over the bay long
   after the mission was done.
+* **A quicker reload.** Going back to a checkpoint read every script and all
+  the story's data from the cache again, the game frozen meanwhile. The story
+  opened in its place now shares them with the one it replaces
+  (`Story::reopened`; only the Lua and the state are new): 0.6 s.
 * **A helicopter's way in.** It made for the next point of its way only
   within 6 m of the last, and at 30 m/s it turns too wide for that: it went
   round and round one off its line, and WIL_050's took 163 s over 649 m. A

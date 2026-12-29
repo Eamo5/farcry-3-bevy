@@ -400,9 +400,24 @@ impl Story {
             })
             .map(|e| e.id)
             .collect();
-        let pack = Rc::new(pack);
+        Story::assemble(Rc::new(pack), Rc::new(data), zone_scripts, collectibles, start_on_load)
+    }
+
+    /// Another story from the same scripts and data, not yet begun: what a
+    /// reload opens, without reading them all from the cache again.
+    pub fn reopened(&self) -> Result<Story> {
+        let (data, zone_scripts, standing) = {
+            let c = self.core.borrow();
+            (c.data.clone(), c.zone_scripts.clone(), c.standing.clone())
+        };
+        let story = Story::assemble(self.pack.clone(), data, zone_scripts, self.collectibles.clone(), self.start_on_load.clone())?;
+        story.core.borrow_mut().standing = standing;
+        Ok(story)
+    }
+
+    fn assemble(pack: Rc<ScriptPack>, data: Rc<StoryData>, zone_scripts: HashMap<u64, String>, collectibles: Vec<u64>, start_on_load: Vec<u64>) -> Result<Story> {
         let domino = Domino::new(Pack(pack.clone())).map_err(|e| anyhow::anyhow!("{e}"))?;
-        let core = Rc::new(RefCell::new(Core::new(Rc::new(data))));
+        let core = Rc::new(RefCell::new(Core::new(data)));
         core.borrow_mut().zone_scripts = zone_scripts;
         natives::register(&domino, &core).map_err(|e| anyhow::anyhow!("{e}"))?;
         domino.lua().load(include_str!("glue.lua")).set_name("glue").exec().map_err(|e| anyhow::anyhow!("{e}"))?;
