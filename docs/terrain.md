@@ -50,6 +50,15 @@ again once a coarser one is wanted, so only the sectors close by keep their
 dense meshes on the GPU. Until a finer mesh is ready the nearest one built
 stands in.
 
+**Open fault: ground missing.** Now and then a run starts with the surface of
+many tiles missing, near and far, only their skirts drawn, and stays so; no
+error is logged. Seen from `--pos -2563.7,-953.3,171.6 --yaw 45 --pitch 3
+--noclip` in 3 of 28 runs, and in none of 23 with the shared mesh buffers
+made large from the start (`FC3_MESH_SLAB_MB=96,512`), which is suggestive
+and no more. Ruled out: the original terrain shader (tiles beyond its reach
+go too), pipelines still compiling, and how long the terrain's frame took to
+write. A tile's index list has its surface first and its skirts last.
+
 The world also has 42 `CZoneLogicRegion` shapes that scale the distances
 detail changes (`LodScale...`) and vanishes at (`KillLodScale...`), a value
 each for PC, PS3 and Xbox 360. We leave them out. On PC 29 are 1 for both.
