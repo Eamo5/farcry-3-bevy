@@ -4379,7 +4379,10 @@ needed more of it:
   (`StoryAlarms::reset`), and a syringe at work, which the save had given
   back as well (`Boosts::reset`). Reinforcements still on their way go too,
   and the helicopters in the world: one overhead at a death flew on into the
-  retry.
+  retry. One at the end of its way, hovering or set down, also leaves the
+  world with its crew once the player is 500 m off and no script watches it
+  or them (`story_helis::left_behind`): WIL_050's hung over the bay long
+  after the mission was done.
 * **The drug boat.** B30 sets up the pirates' boat with a
   `VehicleDamageListener`, and B40 ("Destroy the boat") is done once it
   burns (`bDrugBoatDestroyed`); it sails off along its path as B40 starts.

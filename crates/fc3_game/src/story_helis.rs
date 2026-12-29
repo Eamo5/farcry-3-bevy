@@ -163,6 +163,16 @@ impl Flight {
     }
 }
 
+/// How far (m) from the player one done with its way leaves the world.
+const LEFT_BEHIND: f32 = 500.0;
+
+/// Whether one at that stage, that far from the player, may go: at the end
+/// of its way (WIL_050's hung over the bay long after its mission was done),
+/// not one still flying in, falling or a wreck (which goes by itself).
+fn left_behind(stage: Stage, distance: f32) -> bool {
+    matches!(stage, Stage::Hovering | Stage::Landed) && distance > LEFT_BEHIND
+}
+
 /// Helicopters on their way in, overhead, or down.
 #[derive(Resource, Default)]
 pub struct Flights(pub Vec<Flight>);
@@ -372,6 +382,18 @@ fn fly(
             return true;
         }
         let Some(root) = f.entity else { return false };
+        if left_behind(f.stage, f.pos.distance(player)) && !host.story.watches_entity(f.vehicle) {
+            let listened = host.story.listened_members();
+            if !f.crew.iter().any(|id| listened.contains(id)) {
+                info!("story heli {}: left behind at {:.0}; gone, its crew with it", f.vehicle, f.pos);
+                for (e, ..) in actors.iter().filter(|a| f.crew.contains(&a.1.id)) {
+                    commands.entity(e).despawn();
+                }
+                arrivals.0.retain(|(e, _)| !f.crew.contains(&e.id));
+                commands.entity(root).despawn();
+                return false;
+            }
+        }
         let Ok((mut tf, health, mut heli)) = helis.get_mut(root) else { return false };
         // The crew in the world board (hidden in their seats); the dead stay
         // put where they fell.
@@ -781,6 +803,16 @@ mod tests {
 
     /// A way's length; a flight starts at its first point, facing its first
     /// leg, its rotors' tail faster than its main.
+    #[test]
+    fn a_helicopter_done_with_its_way_goes_once_far_off() {
+        for stage in [Stage::Hovering, Stage::Landed] {
+            assert!(!left_behind(stage, 300.0) && left_behind(stage, 600.0));
+        }
+        for stage in [Stage::Placing, Stage::Flying, Stage::Descending, Stage::Falling, Stage::Wrecked] {
+            assert!(!left_behind(stage, 600.0));
+        }
+    }
+
     #[test]
     fn a_flight_starts_at_its_way_facing_its_first_leg() {
         assert_eq!(path_length(&[Vec3::ZERO, Vec3::new(3.0, 4.0, 0.0), Vec3::new(3.0, 4.0, 10.0)]), 15.0);
