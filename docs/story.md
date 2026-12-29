@@ -4373,7 +4373,9 @@ needed more of it:
   The autopilot now sets about a vehicle a script watches for damage whose
   crew are the player's foes (`vehicles::autopilot_wreck`): from dry ground
   or a jetty within its weapon's reach, the flamethrower first, chasing it
-  along the shore, and back out of the blast once it's alight. Fire now sets
+  along the shore, and back out of the blast as soon as its fuse is lit (it
+  goes up 4.5 s later; kept at until it was wrecked, it killed him every
+  time), to where he came from only if that is clear of it. Fire now sets
   vehicles alight (see `physics.md`). From the B30 checkpoint the boat burns
   at its jetty during B30, and B30, B40 and WIL_020 complete.
 * **The story's missions first.** With a lost expedition's lab and a supply

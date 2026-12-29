@@ -1462,6 +1462,14 @@ const WRECK_PATIENCE: f32 = 10.0;
 const WRECK_AGAIN: f32 = 120.0;
 /// Tests: how far (m) from a vehicle it has set alight the autopilot goes back.
 const WRECK_RETREAT: f32 = 30.0;
+/// How far (m) a vehicle blowing up does harm.
+const WRECK_BLAST: f32 = 9.0;
+
+/// Tests: whether the autopilot goes back to where it came from, that far (m)
+/// from the vehicle: near enough, but clear of the blast.
+fn goes_back_to(distance: f32) -> bool {
+    distance > WRECK_BLAST * 1.5 && distance < WRECK_RETREAT * 3.0
+}
 
 /// The autopilot sets about a vehicle a script waits to see damaged whose
 /// crew are the player's foes (WIL_020's drug boat, done with once it
@@ -1526,7 +1534,10 @@ fn autopilot_wreck(
     let target = vehicles
         .iter()
         .filter(|(_, _, v, h, _)| {
-            !h.dead && watched.contains(&v.story_id()) && !given_up.contains_key(&v.story_id()) && hostile_crew(v) && !host.left_alone(v.story_id(), "wreck")
+            // (Nor one whose fuse is lit: it goes up by itself, and he was
+            // still at it with the flamethrower when WIL_020's boat did.)
+            let doomed = h.current < h.max * BURNING;
+            !h.dead && !doomed && watched.contains(&v.story_id()) && !given_up.contains_key(&v.story_id()) && hostile_crew(v) && !host.left_alone(v.story_id(), "wreck")
         })
         .min_by(|a, b| a.1.translation.distance(t.translation).total_cmp(&b.1.translation.distance(t.translation)));
     let Some((ve, vt, v, health, velocity)) = target else {
@@ -1536,7 +1547,7 @@ fn autopilot_wreck(
         if let Some((done, from)) = came_from.take() {
             if let Some((_, dt, ..)) = vehicles.iter().find(|q| q.2.story_id() == done) {
                 let side = (t.translation - dt.translation).with_y(0.0).normalize_or(Vec3::Z);
-                let back = if from.distance(dt.translation) < WRECK_RETREAT * 3.0 {
+                let back = if goes_back_to(from.distance(dt.translation)) {
                     from
                 } else {
                     let off = dt.translation + side * WRECK_RETREAT;
@@ -2726,6 +2737,15 @@ mod story_vehicle_tests {
         assert_eq!(app.world().resource::<Driving>().vehicle, None);
         assert!(!app.world().get::<Player>(player).unwrap().driving);
         assert!(app.world().get::<ColliderDisabled>(player).is_none());
+    }
+
+    /// The autopilot never goes back to a spot inside the blast, nor to one
+    /// far off, and its own retreat is clear of it.
+    #[test]
+    fn the_autopilot_backs_out_of_the_blast() {
+        assert!(!goes_back_to(3.0) && !goes_back_to(WRECK_BLAST));
+        assert!(goes_back_to(WRECK_RETREAT));
+        assert!(!goes_back_to(WRECK_RETREAT * 3.0));
     }
 
     /// Flames set a vehicle alight once they've done it a tenth of its
@@ -4394,7 +4414,7 @@ fn vehicle_damage(
             Kind::Boat => Some(crate::authored_fx::blast::BOAT),
             Kind::Glider => None,
         };
-        explosions.write(crate::weapons::Explosion { at: centre, radius: 9.0, damage: 220.0, instigator: None, effect });
+        explosions.write(crate::weapons::Explosion { at: centre, radius: WRECK_BLAST, damage: 220.0, instigator: None, effect });
         sfx.write(crate::sound::PlaySfx { event: snd::EXPLOSION, at: Some(centre), volume: 1.0 });
         w.wrecked = true;
         h.current = 0.0;
