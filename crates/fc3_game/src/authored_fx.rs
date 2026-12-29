@@ -957,6 +957,28 @@ impl Particle {
     }
 }
 
+/// How many of the particles an emitter owes (`carry`) are let out into
+/// `room`. With none to spare one waits its turn, the rest are lost: thrown
+/// away, an emitter of one a second that keeps one showed nothing for the
+/// next second.
+fn due(carry: &mut f32, room: usize) -> u32 {
+    let n = ((*carry + 1.0 - DUE).max(0.0) as usize).min(room);
+    *carry = (*carry - n as f32).clamp(0.0, 1.0);
+    n as u32
+}
+
+/// How much of a particle owed counts as one (a whole one, but for the
+/// rounding of many small frames).
+const DUE: f32 = 0.999;
+
+/// The age a particle owed by the rate starts this frame with, `after` more
+/// let out behind it: below nothing, so that with the frame added it is as
+/// old as it is late. Aged from the frame's start, one died a little before
+/// the next was due, a blink each time.
+fn born_at(carry: f32, after: usize, rate: f32, dt: f32) -> f32 {
+    ((carry + after as f32) / rate.max(1e-6)).min(dt) - dt
+}
+
 #[allow(clippy::type_complexity)]
 fn emit(
     time: Res<Time>,
@@ -1016,6 +1038,8 @@ fn emit(
             if !clock.active[k] {
                 continue;
             }
+            // (How many of those let out were owed by the rate, and the rate.)
+            let late;
             let (spawn, light, started) = {
                 let em = &library.emitters[id];
                 let t = clock.age - em.delay;
@@ -1030,14 +1054,18 @@ fn emit(
                     clock.burst[k] = true;
                     n += em.burst_range.map_or(em.burst, |[lo, hi]| (lo + (rng.f32() * (hi - lo + 1) as f32) as u32).min(hi));
                 }
+                let (mut owed, mut rate) = (0, 0.0);
                 if running {
-                    clock.carry[k] += (em.rate.roll(&mut rng) * em.rate_ratio.at(phase)).max(0.0) * dt;
-                    while clock.carry[k] >= 1.0 {
-                        clock.carry[k] -= 1.0;
-                        n += 1;
+                    rate = (em.rate.roll(&mut rng) * em.rate_ratio.at(phase)).max(0.0);
+                    clock.carry[k] += rate * dt;
+                    if clock.carry[k] >= DUE {
+                        // (Those whose life ends this frame make room.)
+                        let alive = library.particles.iter().filter(|p| p.emitter == id && p.owner == entity && p.age + dt < p.life).count();
+                        owed = due(&mut clock.carry[k], em.max.saturating_sub(alive + n as usize));
                     }
                 }
-                (n, em.light.filter(|_| running), started)
+                late = (owed as usize, rate);
+                (n + owed, em.light.filter(|_| running), started)
             };
             // Its sound, where it emits: with what it emits now, else as it
             // starts.
@@ -1077,9 +1105,10 @@ fn emit(
             if spawn == 0 || (em.batch.is_none() && em.mesh.is_none() && em.child.is_none()) {
                 continue;
             }
-            let alive = library.particles.iter().filter(|p| p.emitter == id && p.owner == entity).count();
+            let alive = library.particles.iter().filter(|p| p.emitter == id && p.owner == entity && p.age + dt < p.life).count();
             let room = library.emitters[id].max.saturating_sub(alive);
-            for _ in 0..(spawn as usize).min(room) {
+            let count = (spawn as usize).min(room);
+            for i in 0..count {
                 let em = &library.emitters[id];
                 // (Not in its own space: that follows the effect.)
                 let carried = if em.local {
@@ -1088,7 +1117,11 @@ fn emit(
                     let phase = ((clock.age - em.delay) / em.duration.max(1e-3)).clamp(0.0, 1.0);
                     clock.velocity * em.ext_speed.roll(&mut rng).max(0.0) * em.ext_speed_ratio.at(phase)
                 };
-                let p = birth(em, id, entity, (turn, place, em.local.then(|| at.affine())), facing, carried, &mut rng);
+                let mut p = birth(em, id, entity, (turn, place, em.local.then(|| at.affine())), facing, carried, &mut rng);
+                let after = count - 1 - i;
+                if after < late.0 {
+                    p.age = born_at(clock.carry[k], after, late.1, dt);
+                }
                 library.particles.push(p);
             }
         }
@@ -1103,7 +1136,7 @@ fn emit(
         for p in particles.iter_mut() {
             let Some(cid) = emitters[p.emitter].child else { continue };
             let c = &emitters[cid];
-            let t = p.age - c.delay;
+            let t = p.age.max(0.0) - c.delay;
             if t < 0.0 {
                 continue;
             }
@@ -1482,6 +1515,33 @@ mod tests {
 
     /// The volume's type picks which of its sizes count; plotted rings and
     /// lattices go round their points in turn.
+    /// One a second, each living a second, one kept: always one showing,
+    /// however the frames fall.
+    #[test]
+    fn a_lone_particle_is_replaced_as_it_dies() {
+        let (mut carry, mut age, mut gaps) = (0.0f32, None::<f32>, 0);
+        for i in 0..2000 {
+            let dt = [0.016, 0.031, 0.007, 0.094, 0.022][i % 5];
+            let burst = usize::from(i == 0);
+            carry += dt;
+            let alive = usize::from(age.is_some_and(|a| a + dt < 1.0));
+            let owed = due(&mut carry, 1usize.saturating_sub(alive + burst));
+            age = age.map(|a| a + dt).filter(|a| *a < 1.0);
+            if burst > 0 || owed > 0 {
+                assert!(age.is_none(), "two at once");
+                age = Some(dt + if owed > 0 { born_at(carry, 0, 1.0, dt) } else { 0.0 });
+            }
+            gaps += u32::from(age.is_none());
+        }
+        assert_eq!(gaps, 0, "frames with nothing showing");
+        // A full pool holds one back, and no more.
+        let mut carry = 5.4;
+        assert_eq!(due(&mut carry, 2), 2);
+        assert_eq!(carry, 1.0);
+        assert_eq!(due(&mut carry, 0), 0);
+        assert_eq!(due(&mut carry, 3), 1);
+    }
+
     #[test]
     fn emitter_volumes_follow_their_type() {
         let none = Vec3::ZERO;

@@ -1471,7 +1471,7 @@ pub fn guard_spot_kind(name: &str) -> Option<&'static str> {
 pub const WORLD_FX_REL: &str = "world/effects.txt";
 /// The first line of a [`WORLD_FX_REL`] in this form (older lists lack the
 /// rotation and name, and are written again).
-pub const WORLD_FX_HEADER: &str = "# fc3-world-fx 4";
+pub const WORLD_FX_HEADER: &str = "# fc3-world-fx 5";
 
 /// What a placed effect is, by its library name, for the ones the game plays:
 /// a waterfall's spray where it lands or its mist, low drifting mist,
@@ -1487,6 +1487,10 @@ pub fn world_fx_kind(name: &str) -> Option<&'static str> {
     }
     if n.contains("weather_fx.fc3_rain_gutter") {
         return Some("gutter");
+    }
+    // The dark hung in cave mouths, a soft black patch 10 m across.
+    if n.ends_with(".cave_occlusion") {
+        return Some("cave_dark");
     }
     if n.contains("lightseffects.lightfx_streetlight_volume") || n.contains("lightseffects.lightfx_streetlight_dust") {
         return Some("lamp_haze");
@@ -2297,6 +2301,7 @@ mod tests {
         assert_eq!(world_fx_kind("fc3_environment.lightseffects.lightfx_streetlight_volume"), Some("lamp_haze"));
         assert_eq!(world_fx_kind("fc3_environment.lightseffects.lightfx_streetlight_dust"), Some("lamp_haze"));
         assert_eq!(world_fx_kind("fc3_environment.weather_fx.fc3_rain_gutter"), Some("gutter"));
+        assert_eq!(world_fx_kind("fc3_environment_vista.fc3_vista_clouds.cave_occlusion"), Some("cave_dark"));
         assert_eq!(world_fx_kind("fc3_environment.lightseffects.lightfx_streetlight_glowingpart"), None);
         assert_eq!(world_fx_kind("fc3_environment.lightseffects.lightfx_lantern"), None);
         assert_eq!(world_fx_kind("fc3_environment.weather_fx.fc3_area_myst_interior"), None);

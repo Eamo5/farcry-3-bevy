@@ -354,7 +354,11 @@ far clipping. The haze and dust in the street lights' beams
 after dark, as the fireflies do, within 70 m; the water running off roofs'
 edges (`fc3_rain_gutter`, 28, kind `gutter`) plays while it rains
 (`clouds::Weather::rain` over 0.2), within 50 m; both only as authored. The
-list's header went to version 4 with them, so an older list is written again.
+dark in caves' mouths (`cave_occlusion`, 208 placed, kind `cave_dark`) is a
+soft black patch 10 m in radius, one at a time, that fades in from 25 to 40 m
+off and out from 200 to 250 m: seen from outside, a hollow looks deeper; inside
+it there is none. The list's header is at version 5 with them, so an older list
+is written again.
 Left out: quest and cinematic effects, lamp glows (the lamps draw their own:
 the lanterns' `lightfx_lantern`, the street lights' glowing parts), interiors,
 and the rest. `FC3_FX_DEBUG` logs how many effects play and how many particles
@@ -605,7 +609,9 @@ waits its `SpawnDelay`, then emits for its `EmitDuration` (again and again with
 `EmitLoop`). It gives a burst of `NbInitPart` (or a count between
 `NbInitPartMin` and `NbInitPartMax` when the latter is set), then its rate:
 `EmitRateKF`'s value, times its `RatioUI` curve over the emitter's time, give or
-take its `VariantKF`. `StaticSize` caps an emitter's live particles. A particle
+take its `VariantKF`. `StaticSize` caps an emitter's live particles; one due
+while they are all alive waits for room (`due`), and each starts as old as it is
+late (`born_at`), so an emitter that keeps one a second always shows one. A particle
 is born with each `Init...KF` (life, speed, size, gravity, angle, spin), its value
 give or take its variant. It is born in the emitter's volume: in a sphere of
 `EmitVolRadius`, or a box of `EmitVolHalfSize...`, facing the camera with
