@@ -29,7 +29,7 @@ pub struct InteriorsPlugin;
 
 impl Plugin for InteriorsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Interiors>().add_systems(PostUpdate, (load_interiors.run_if(resource_exists::<crate::data::CacheInfo>), place_interiors).chain());
+        app.init_resource::<Interiors>().init_resource::<IndoorLight>().add_systems(PostUpdate, (load_interiors.run_if(resource_exists::<crate::data::CacheInfo>), place_interiors).chain());
     }
 }
 
@@ -64,7 +64,42 @@ pub(crate) fn enabled() -> bool {
     *ON
 }
 
-fn load_interiors(info: Res<crate::data::CacheInfo>, mut interiors: ResMut<Interiors>, mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+/// Which interior a point is in, for what is lit by itself (the effects'
+/// sprites): the buildings' by their boxes, the caves' by their shapes. Those
+/// on mission layers are left out.
+#[derive(Resource, Default)]
+pub(crate) struct IndoorLight {
+    boxes: Vec<Interior>,
+    shapes: Vec<std::sync::Arc<crate::probes::ShapeGrid>>,
+    /// The answers so far, by cell of `CELL` m.
+    known: std::collections::HashMap<IVec3, Option<Interior>>,
+}
+
+const CELL: f32 = 2.0;
+
+impl IndoorLight {
+    pub(crate) fn about(&mut self, at: Vec3) -> Option<Interior> {
+        let cell = (at / CELL).floor().as_ivec3();
+        if let Some(known) = self.known.get(&cell) {
+            return *known;
+        }
+        if self.known.len() > 8192 {
+            self.known.clear();
+        }
+        let p = (cell.as_vec3() + 0.5) * CELL;
+        let found = self.boxes.iter().find(|i| outside(i, p) <= 0.0).copied().or_else(|| self.shapes.iter().find(|s| s.contains(p)).map(|s| s.interior));
+        self.known.insert(cell, found);
+        found
+    }
+}
+
+fn load_interiors(
+    info: Res<crate::data::CacheInfo>,
+    mut interiors: ResMut<Interiors>,
+    mut indoor: ResMut<IndoorLight>,
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+) {
     if interiors.loaded || !enabled() {
         return;
     }
@@ -75,6 +110,9 @@ fn load_interiors(info: Res<crate::data::CacheInfo>, mut interiors: ResMut<Inter
     // (The large ones by their shape, in the probes' volume: `probes`.)
     interiors.list = all.into_iter().filter(|i| !i.sprawls() && i.half.iter().all(|h| *h > 0.05)).collect();
     info!("interiors: {} of {total} volumes small enough to light", interiors.list.len());
+    let always = |i: &Interior| i.layer == fc3_formats::world::DEFAULT_MISSION_LAYER;
+    indoor.boxes = interiors.list.iter().filter(|i| always(i)).copied().collect();
+    indoor.shapes = crate::probes::load_shapes(&info.root).into_iter().filter(|s| always(&s.interior)).collect();
     interiors.slots = (0..SLOTS)
         .map(|_| {
             let image = images.add(Image::new(
@@ -192,5 +230,25 @@ fn place_interiors(
                 info!("interiors: in {:016x} ({:?} m, layer {:x}): floor {:?}, ceiling {:?} cd/m2", i.entity, size, i.layer, light[0], light[1]);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_point_takes_the_light_of_the_room_it_is_in() {
+        let ambient = fc3_formats::interiors::Ambient { day: ([0.5; 3], [0.2; 3], 1.0), night: ([0.1; 3], [0.1; 3], 0.5) };
+        let layer = fc3_formats::world::DEFAULT_MISSION_LAYER;
+        let room = Interior::place(7, layer, ([-6.0, -6.0, -6.0], [6.0, 6.0, 6.0]), [100.0, 200.0, 30.0], [0.0; 3], ambient);
+        let centre = Vec3::from(room.centre);
+        let mut indoor = IndoorLight { boxes: vec![room], ..default() };
+        assert_eq!(indoor.about(centre).map(|i| i.entity), Some(7));
+        assert!(indoor.about(centre + Vec3::X * 40.0).is_none());
+        // (Remembered, in and out.)
+        assert_eq!(indoor.known.len(), 2);
+        assert_eq!(indoor.about(centre).map(|i| i.entity), Some(7));
+        assert_eq!(indoor.known.len(), 2);
     }
 }

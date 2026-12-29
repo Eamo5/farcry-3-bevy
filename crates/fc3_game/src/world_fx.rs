@@ -49,6 +49,8 @@ enum Kind {
     /// The dark in a cave's mouth, seen from well outside (the game's own
     /// only).
     CaveDark,
+    /// The faint haze in rooms and caves (the game's own only).
+    RoomMist,
 }
 
 impl Kind {
@@ -66,6 +68,7 @@ impl Kind {
             "lamp_haze" => Kind::LampHaze,
             "gutter" => Kind::Gutter,
             "cave_dark" => Kind::CaveDark,
+            "room_mist" => Kind::RoomMist,
             _ => return None,
         })
     }
@@ -94,6 +97,7 @@ impl Kind {
             Kind::LampHaze => 70.0,
             Kind::Gutter => 50.0,
             Kind::CaveDark => 250.0,
+            Kind::RoomMist => 35.0,
         }
     }
 
@@ -302,7 +306,7 @@ fn play_effects(
                 }
             }
             // (Not cached: nothing stands in.)
-            Kind::Ambient | Kind::LampHaze | Kind::Gutter | Kind::CaveDark => {}
+            Kind::Ambient | Kind::LampHaze | Kind::Gutter | Kind::CaveDark | Kind::RoomMist => {}
         }
     }
 }

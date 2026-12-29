@@ -118,7 +118,7 @@ struct Lit {
 /// ground plane, to tell what's inside it: a ray straight up from a point
 /// inside crosses its surface an odd number of times.
 pub(crate) struct ShapeGrid {
-    interior: fc3_formats::interiors::Interior,
+    pub(crate) interior: fc3_formats::interiors::Interior,
     min: Vec3,
     max: Vec3,
     tris: Vec<[Vec3; 3]>,
@@ -149,7 +149,7 @@ impl ShapeGrid {
         ShapeGrid { interior: s.interior, min, max, tris, bins, across }
     }
 
-    fn contains(&self, p: Vec3) -> bool {
+    pub(crate) fn contains(&self, p: Vec3) -> bool {
         if p.cmplt(self.min).any() || p.cmpgt(self.max).any() {
             return false;
         }
@@ -186,7 +186,7 @@ impl ShapeGrid {
 }
 
 /// The large interior volumes' shapes, from the cache.
-fn load_shapes(root: &std::path::Path) -> Vec<Arc<ShapeGrid>> {
+pub(crate) fn load_shapes(root: &std::path::Path) -> Vec<Arc<ShapeGrid>> {
     let bytes = std::fs::read(root.join(fc3_formats::cache::INTERIOR_SHAPES_REL)).unwrap_or_default();
     fc3_formats::interiors::shapes_from_bytes(&bytes).unwrap_or_default().iter().map(|s| Arc::new(ShapeGrid::new(s))).collect()
 }

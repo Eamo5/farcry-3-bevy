@@ -357,8 +357,10 @@ edges (`fc3_rain_gutter`, 28, kind `gutter`) plays while it rains
 dark in caves' mouths (`cave_occlusion`, 208 placed, kind `cave_dark`) is a
 soft black patch 10 m in radius, one at a time, that fades in from 25 to 40 m
 off and out from 200 to 250 m: seen from outside, a hollow looks deeper; inside
-it there is none. The list's header is at version 5 with them, so an older list
-is written again.
+it there is none. The faint haze in rooms and caves (`fc3_area_myst_interior`,
+59, kind `room_mist`), a patch 4.5 m in radius at a third opacity that is gone
+30 m off, plays within 35 m. The list's header is at version 6 with them, so an
+older list is written again.
 Left out: quest and cinematic effects, lamp glows (the lamps draw their own:
 the lanterns' `lightfx_lantern`, the street lights' glowing parts), interiors,
 and the rest. `FC3_FX_DEBUG` logs how many effects play and how many particles
@@ -674,7 +676,11 @@ its effect's own motion by `InitExtSpdRatioKF` (its share over the emitter's
 time), and keeps it over its life by `PartExtSpdRatioKF`: a flamethrower's
 fireballs fly with the stream. `EmitterHDRMulKF` brightens what adds or takes
 brightness as coverage, compressed (1 + 1.5 log10 of it: our light isn't the
-engine's). `SHLighting` sheets darken with the daylight. `NearClippingAlpha`
+engine's). `SHLighting` sheets darken with the daylight; inside an
+interior volume (`interiors::IndoorLight`: a building's box or a cave's shape,
+those on mission layers left out) they take its ambient at the camera's exposure
+instead, as the surfaces about them do. By the daylight, a cave's haze shone
+white in the dark. `NearClippingAlpha`
 fades a sprite out between `NearClippingEnd` and `NearClippingStart` from the
 camera (a flamethrower's fireballs, impacts' smoke); `FarClippingAlpha` or
 `FarClippingRate` fades it out far off. A sprite shrinks as it nears the
