@@ -469,10 +469,18 @@ struct FrameWork {
 
 /// Always on: a frame over `FREEZE`, and how much of it the main thread was
 /// at work (the rest it waited, for the GPU, its driver or the system).
-fn log_freezes(time: Res<Time<Real>>, mut work: ResMut<FrameWork>, loading: Option<Res<crate::original_ui::LoadingUp>>) {
+fn log_freezes(
+    time: Res<Time<Real>>,
+    mut work: ResMut<FrameWork>,
+    #[cfg(feature = "original-ui")] loading: Option<Res<crate::original_ui::LoadingUp>>,
+) {
+    #[cfg(feature = "original-ui")]
+    let loading = loading.is_some_and(|l| l.0);
+    #[cfg(not(feature = "original-ui"))]
+    let loading = false;
     if let Some((worked, compiling)) = work.last.take() {
         if is_freeze(time.delta_secs(), time.elapsed_secs()) {
-            let hidden = if loading.is_some_and(|l| l.0) { ", behind the loading screen" } else { "" };
+            let hidden = if loading { ", behind the loading screen" } else { "" };
             warn!("freeze: a frame of {:.1} s, the main thread at work for {worked:.2} s of it, {compiling} pipelines compiling{hidden}", time.delta_secs());
         }
     }
