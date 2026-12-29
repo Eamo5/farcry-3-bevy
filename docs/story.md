@@ -5234,6 +5234,12 @@ there checkpoint after checkpoint for an hour:
   JAS_200, whose time ran out just after a body was searched: "Find an RPG"
   then stood still for nineteen minutes.) From B20's checkpoint with nothing
   learned the block completed in two minutes.
+* **No checkpoint on a failure.** JAS_200 B40 failed ("The pirate boss fled
+  the canyon with the evidence."), and in the second before the player died
+  and the reload came, a checkpoint was taken: the boss and his men removed,
+  two layers gone. Every reload then came back to that, the chase never to
+  begin again, a save spoilt for a player too. None is kept now while a
+  reload is due or the player is dead.
 
 ## BNG_030 to CIT_020: the cave, the convoy's fire, Willis's tracker
 

@@ -4155,6 +4155,13 @@ fn run_story(
                     ui.checkpoint_reached = true;
                 }
             }
+            // (None between a failure, or a death, and its reload: JAS_200's
+            // boss got away, another block's checkpoint came a second later
+            // with him and his men gone from the world, and every reload
+            // after came back to that, the chase never to begin again.)
+            Command::Checkpoint if host.reload_at.is_some() || host.was_dead => {
+                info!("story: no checkpoint kept, a reload is due");
+            }
             Command::Checkpoint => {
                 let save = host.story.save();
                 if let Some(path) = slot.story_path() {
