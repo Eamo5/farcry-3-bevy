@@ -1603,6 +1603,12 @@ reached the end credits as well; its stalls (Amanaki's unplugged
 `Acknowledged`, JAS_100's leash at rest, WIL_020's interrupted briefing,
 BAM_060's door, CIT_020's tower left, HOY_020's VIP on a ledge) are under
 each mission and the box protocol.
+A seventh, from a new game (2026-12-29/30), reached the end credits and went
+on through the side missions open after them. It was carried on from
+checkpoints on newer builds, once from the checkpoint before a spoilt one set
+aside by hand; its stalls (BAM_040's wedged fall, CIT_020's tower left again,
+a pause menu opened from outside, JAS_200's checkpoint taken on a failure)
+are fixed.
 The fixes along the way are under each mission's heading. What the runs
 still stand in for: the autopilot sets the player down where a player would
 walk, and skips scenes; manual play of whole missions isn't recorded here.
