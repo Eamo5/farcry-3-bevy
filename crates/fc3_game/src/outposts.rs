@@ -33,6 +33,7 @@ impl Plugin for OutpostsPlugin {
                 sync_safe_houses,
                 outpost_status.before(crate::hud::HudSet),
                 outpost_test,
+                travel_test,
                 convoy_test,
             )
                 .chain()
@@ -84,6 +85,7 @@ fn sync_safe_houses(host: Option<NonSendMut<crate::story::StoryHost>>, time: Res
                 .find(|z| house.is_some() && z.safe_house == *house)
                 .or_else(|| zones.iter().find(|z| inside(&outline(z), centre)))
                 .map(|z| Zone { id: z.id, outline: outline(z) });
+            o.arrival = house.and_then(|h| host.story.safe_house_arrival(h));
         }
         info!(
             "outposts: {} of {} with their safe house, {} with their zone (of {})",
@@ -185,6 +187,8 @@ pub struct OutpostState {
     scripted: bool,
     /// The country it holds (`COutpostZone`), once the story has said.
     pub zone: Option<Zone>,
+    /// Where its safe house has the player arrive (Dunia), likewise.
+    pub arrival: Option<fc3_story::Pose>,
 }
 
 /// An outpost's zone: the country it holds, the enemy's till it's taken
@@ -235,6 +239,7 @@ impl OutpostState {
             posts: Vec::new(),
             scripted: false,
             zone: None,
+            arrival: None,
         }
     }
 
@@ -636,15 +641,90 @@ fn outpost_status(
     hud.status = Some(format!("ENEMY OUTPOST   {alive} hostiles   {alarms}"));
 }
 
-/// Fast travel to a liberated outpost: drops the player at its centre, at
-/// its height (not on the roof of whatever stands there).
+/// Fast travel to a liberated outpost: puts the player where its safe house
+/// has him arrive, else drops him at its centre, at its height. (The centre
+/// is some 3 m up, and at ten of the 34 over a low roof.)
 pub fn fast_travel(outposts: &Outposts, index: usize, t: &mut Transform, p: &mut Player) -> bool {
     let Some(o) = outposts.list.get(index).filter(|o| o.liberated) else { return false };
+    if let Some(at) = &o.arrival {
+        crate::story::teleport(t, p, at.position, at.angles[2]);
+        return true;
+    }
     t.translation = Vec3::new(o.centre.x + 4.0, o.centre.y + 2.0, o.centre.z + 4.0);
     p.velocity = Vec3::ZERO;
     p.spawning = true;
     p.keep_height = true;
     true
+}
+
+#[derive(Default)]
+struct TravelTest {
+    /// The outposts to go to, and how many have been.
+    list: Option<Vec<usize>>,
+    done: usize,
+    left_at: Option<f32>,
+    landed: Option<(f32, f32)>,
+}
+
+/// How long after landing the travel test looks at where the player is.
+const TRAVEL_TEST_REST: f32 = 2.5;
+
+/// `FC3_TRAVEL_TEST=all|<index>,...` (tests): fast travels to each outpost in
+/// turn (taken for it), logging how long the player took to be set down, how
+/// far over the terrain he stands, how far he has dropped since, what is
+/// over his head and how many solid things he is inside.
+fn travel_test(
+    time: Res<Time>,
+    mut test: Local<TravelTest>,
+    mut outposts: ResMut<Outposts>,
+    heights: Res<crate::terrain::Heightfield>,
+    spatial: avian3d::prelude::SpatialQuery,
+    mut players: Query<(Entity, &mut Transform, &mut Player)>,
+) {
+    use avian3d::prelude::{Collider, SpatialQueryFilter};
+    let Ok(want) = std::env::var("FC3_TRAVEL_TEST") else { return };
+    let Ok((entity, mut t, mut p)) = players.single_mut() else { return };
+    let now = time.elapsed_secs();
+    if outposts.list.is_empty() || (test.left_at.is_none() && p.spawning) {
+        return;
+    }
+    let (count, done) = (outposts.list.len(), test.done);
+    let list = test.list.get_or_insert_with(|| match want.as_str() {
+        "all" => (0..count).collect(),
+        some => some.split(',').filter_map(|i| i.trim().parse().ok()).filter(|i| *i < count).collect(),
+    });
+    let Some(&i) = list.get(done) else { return };
+    let Some(left) = test.left_at else {
+        outposts.list[i].liberated = true;
+        if fast_travel(&outposts, i, &mut t, &mut p) {
+            test.left_at = Some(now);
+        }
+        return;
+    };
+    if p.spawning {
+        return;
+    }
+    let (landed, y) = *test.landed.get_or_insert((now, t.translation.y));
+    if now - landed < TRAVEL_TEST_REST {
+        return;
+    }
+    let feet = t.translation.y - crate::player::HALF_HEIGHT;
+    let over = heights.height_at(t.translation).map(|g| feet - g);
+    let filter = SpatialQueryFilter::from_excluded_entities([entity]);
+    let head = spatial.cast_ray(t.translation, Dir3::Y, 40.0, true, &filter).map(|h| h.distance);
+    let inside = spatial.shape_intersections(&Collider::cuboid(0.3, 1.3, 0.3), t.translation, Quat::IDENTITY, &filter).len();
+    info!(
+        "travel-test: outpost {i} ({}) in {:.1} s: feet {over:.2?} m over the terrain, {:.2} m under where he was set down, {head:.1?} m to what is overhead, inside {inside} at {:.1?}",
+        if outposts.list[i].arrival.is_some() { "its safe house's" } else { "its centre" },
+        landed - left,
+        y - t.translation.y,
+        crate::data::to_dunia(t.translation)
+    );
+    (test.left_at, test.landed) = (None, None);
+    test.done += 1;
+    if test.list.as_ref().is_some_and(|l| l.len() == test.done) {
+        info!("travel-test: done, {} outposts", test.done);
+    }
 }
 
 #[derive(Default)]
@@ -749,6 +829,11 @@ mod tests {
         assert!(fast_travel(&outposts, 0, &mut t, &mut p));
         assert!(p.spawning && p.keep_height);
         assert_eq!(t.translation, Vec3::new(204.0, 32.0, 204.0));
+        // (Where its safe house has him arrive, when it has one.)
+        outposts.list[0].arrival = Some(fc3_story::Pose { position: [210.0, -190.0, 28.0], angles: [0.0; 3] });
+        assert!(fast_travel(&outposts, 0, &mut t, &mut p));
+        assert_eq!((t.translation.x, t.translation.z), (210.0, 190.0));
+        assert!(p.spawning && p.keep_height && t.translation.y < 30.0);
     }
 
     /// The country an outpost holds is its zone's outline: the rebels' once

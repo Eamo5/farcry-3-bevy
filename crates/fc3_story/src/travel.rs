@@ -21,6 +21,15 @@ impl Story {
         c.missions.fast_travel_enabled() && !c.view.player_dead && !c.view.player_in_vehicle
     }
 
+    /// Where a safe house has the player arrive: its marker's authored spawn
+    /// point, whether or not its layer is in the world now.
+    pub fn safe_house_arrival(&self, id: u64) -> Option<Pose> {
+        let c = self.core.borrow();
+        let marker = c.data.entities.get(&id)?.component("CSafeHouseComponent")?.u64("entMarkerEntity")?;
+        let spawn = c.data.spawn_points.get(&c.data.markers.get(&marker)?.spawn_point?)?;
+        Some(Pose { position: spawn.pos, angles: spawn.angles })
+    }
+
     pub fn travel_destinations(&self) -> Vec<Destination> {
         let c = self.core.borrow();
         let mut destinations: Vec<_> = c.data.safe_houses().iter().filter_map(|id| c.data.entities.get(id)).filter_map(|e| {

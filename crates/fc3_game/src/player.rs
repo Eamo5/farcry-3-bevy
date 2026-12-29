@@ -839,6 +839,9 @@ const UNDERGROUND_PATIENCE: f32 = 30.0;
 /// The longest (s) a player set down on the ground waits for what stands
 /// there to have its collision.
 const SOLID_PATIENCE: f32 = 15.0;
+/// How far under the sea's surface (m) the feet of one set down on deep water
+/// are: just deep enough to swim.
+const AFLOAT_DEPTH: f32 = 1.4;
 
 /// Drops the player onto the ground once the terrain under them, and what
 /// stands on it, has loaded.
@@ -970,7 +973,13 @@ fn place_on_ground(
         let what = objects.get(h.entity).ok().and_then(|(o, _, _)| server.get_path(&o.model)).map(|p| p.to_string()).unwrap_or_else(|| "terrain".into());
         info!("spawn ray hit {what} at y={:.2} (terrain {ground:.2})", top.y - h.distance);
     }
-    let surface = hit.map(|h| top.y - h.distance).unwrap_or(ground).max(ground);
+    let mut surface = hit.map(|h| top.y - h.distance).unwrap_or(ground).max(ground);
+    // (Over deep water, at its surface, swimming: not on the sea floor, 50 m
+    // down, where the world's bounds had put him back.)
+    let afloat = SEA_LEVEL - AFLOAT_DEPTH;
+    if !hole && surface < afloat && crate::water::submerged(Vec3::new(t.translation.x, surface, t.translation.z), &heights, AFLOAT_DEPTH) {
+        surface = afloat;
+    }
     t.translation.y = surface + HALF_HEIGHT + 0.05;
     p.velocity = Vec3::ZERO;
     p.spawning = false;

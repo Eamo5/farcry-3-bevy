@@ -160,7 +160,8 @@ fn keep_in_bounds(
     }
     let Ok((mut t, mut p, health)) = players.single_mut() else { return };
     let dt = time.delta_secs();
-    let conditional = host.as_ref().is_some_and(|h| h.story.conditional_zones());
+    // (The travel test goes everywhere, whatever the story has opened.)
+    let conditional = host.as_ref().is_some_and(|h| h.story.conditional_zones()) && std::env::var_os("FC3_TRAVEL_TEST").is_none();
     let vehicle = driving.vehicle.filter(|_| p.driving);
     let here = vehicle.and_then(|v| vehicles.get(v).ok()).map_or(t.translation, |(vt, _, _)| vt.translation);
     // (Not while a scene has the view, nor flying free, nor dead.)
