@@ -1313,12 +1313,6 @@ fn draw(
             if alpha <= 0.002 {
                 continue;
             }
-            // (Blended over what is behind, no more than all of it: the dark
-            // in the caves is authored at five times, which took four times
-            // the picture away.)
-            if batch.0.mode == 1 {
-                alpha = alpha.min(1.0);
-            }
             // (Authored as the editor shows them, sRGB: blended so, then
             // made linear, as the sheets are. Taken as linear, a flame's
             // orange had shown as a pale salmon.)
