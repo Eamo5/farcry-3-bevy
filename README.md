@@ -507,6 +507,7 @@ names): the gun's muzzle, a bare transform, had the authored muzzle flashes and 
 ```
 
 Environment switches for tests: `FC3_WEATHER=0..4` pins the sky (clear .. storm),
+`FC3_CLOCK_SPEED=<n>` runs the clock at n times its speed (an automated run's is held otherwise),
 `FC3_FX_TEST=explosion|explosion-air|impacts|blood|splash|fire` repeats an effect where the camera
 looks, `FC3_TRAVERSAL_TEST=zip|ladder|tower` rides, climbs or takes over the nearest one (`zip_takedown`, with `FC3_SKILLS=all`, puts an enemy under a zip line and drops onto him from it),
 `FC3_PEACEFUL` keeps enemies away, `FC3_GOD` makes the player take no damage (hits are logged),

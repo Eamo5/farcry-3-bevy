@@ -12,8 +12,9 @@ fixed-size arrays, which inline, rather than with a `memcpy` call per vertex
 and attribute.
 
 `bevy_pbr` is Bevy's 0.19.1 PBR crate (MIT or Apache-2.0, licence files
-alongside) with four changes, marked `fc3 patch` in
-`src/light_probe/irradiance_volume.wgsl` and `src/render/pbr_functions.wgsl`:
+alongside) with five changes, marked `fc3 patch` in
+`src/light_probe/irradiance_volume.wgsl`, `src/light_probe/generate.rs` and
+`src/render/pbr_functions.wgsl`:
 
 - `irradiance_volume_light` returns how much the volumes cover the fragment
   (the summed falloff weights, at most 1) beside their light, and the
@@ -35,6 +36,12 @@ alongside) with four changes, marked `fc3 patch` in
   fallback image. Upstream binds the cube fallback there, which the 3D
   binding array refuses: the view's bind group was invalid and the app quit
   (seen as a script moved the player across the island).
+- In `src/light_probe/generate.rs`, a generated environment map is filtered
+  only for the four frames after its source cubemap or settings change
+  (`FILTER_FRAMES`), counted once the filter's pipelines are in. Upstream
+  copies, down-samples and convolves it every frame; ours is the sky
+  (`fc3_game::sky_probe`), drawn anew only as the hour or the weather moves
+  on. `RUST_LOG=bevy_pbr::light_probe=debug` logs each frame it is filtered.
 
 `bevy_audio` is Bevy's 0.19.1 audio crate (MIT or Apache-2.0, licence files
 alongside) with one change, marked `fc3 patch` in `src/audio_output.rs` and

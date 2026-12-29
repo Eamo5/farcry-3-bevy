@@ -12,7 +12,13 @@
 //! For prefiltered environment maps, see [`bevy_light::EnvironmentMapLight`].
 //! These components are intended to be added to a camera.
 use bevy_app::{App, Plugin, Update};
-use bevy_asset::{embedded_asset, load_embedded_asset, AssetServer, Assets, RenderAssetUsages};
+use bevy_asset::{embedded_asset, load_embedded_asset, AssetEvent, AssetId, AssetServer, Assets, RenderAssetUsages};
+use bevy_ecs::{
+    change_detection::{DetectChanges, Ref},
+    message::MessageReader,
+    system::Local,
+};
+use bevy_platform::collections::{HashMap, HashSet};
 use bevy_core_pipeline::mip_generation::{self, DownsampleShaders, DownsamplingConstants};
 use bevy_ecs::{
     component::Component,
@@ -61,7 +67,7 @@ use bevy_render::{
 use bevy_light::{EnvironmentMapLight, GeneratedEnvironmentMapLight};
 use bevy_shader::ShaderDefVal;
 use core::cmp::min;
-use tracing::info;
+use tracing::{debug, info};
 
 use crate::Bluenoise;
 
@@ -436,14 +442,50 @@ pub fn extract_generated_environment_map_entities(
     query: Extract<
         Query<(
             RenderEntity,
-            &GeneratedEnvironmentMapLight,
-            &EnvironmentMapLight,
+            Ref<GeneratedEnvironmentMapLight>,
+            Ref<EnvironmentMapLight>,
         )>,
     >,
+    mut image_events: Extract<MessageReader<AssetEvent<Image>>>,
     mut commands: Commands,
     render_images: Res<RenderAssets<GpuImage>>,
+    (pipeline_cache, pipelines): (Res<PipelineCache>, Option<Res<GeneratorPipelines>>),
+    mut due: Local<HashMap<Entity, u8>>,
 ) {
+    // fc3 patch: filtered only while its source cubemap or settings have
+    // lately changed, not every frame (the copy, the down-sampling and the
+    // two convolutions each frame for a sky drawn anew every few minutes);
+    // its diffuse and specular maps keep what was last filtered. A few frames
+    // each time, as the changed source reaches the GPU, counted only once
+    // the pipelines are in: until then the passes do nothing, and the maps
+    // would be left black.
+    let ready = pipelines.is_some_and(|p| {
+        [
+            p.downsample_first,
+            p.downsample_second,
+            p.copy,
+            p.radiance,
+            p.irradiance,
+        ]
+        .into_iter()
+        .all(|id| pipeline_cache.get_compute_pipeline(id).is_some())
+    });
+    let changed_images: HashSet<AssetId<Image>> = image_events
+        .read()
+        .filter_map(|e| match e {
+            AssetEvent::Added { id } | AssetEvent::Modified { id } | AssetEvent::LoadedWithDependencies { id } => Some(*id),
+            _ => None,
+        })
+        .collect();
     for (entity, filtered_env_map, env_map_light) in query.iter() {
+        let left = due.entry(entity).or_insert(FILTER_FRAMES);
+        if filtered_env_map.is_changed() || env_map_light.is_changed() || changed_images.contains(&filtered_env_map.environment_map.id()) {
+            *left = FILTER_FRAMES;
+        }
+        if *left == 0 {
+            commands.entity(entity).remove::<RenderEnvironmentMap>();
+            continue;
+        }
         let Some(env_map) = render_images.get(&filtered_env_map.environment_map) else {
             continue;
         };
@@ -471,8 +513,17 @@ pub fn extract_generated_environment_map_entities(
             .get_entity(entity)
             .expect("Entity not synced to render world")
             .insert(render_filtered_env_map);
+        if ready {
+            debug!("environment map {entity}: filtered, {} frames to go", *left - 1);
+            *left -= 1;
+        }
     }
+    due.retain(|e, _| query.iter().any(|q| q.0 == *e));
 }
+
+/// How many frames an environment map is filtered for after its source or
+/// settings change (fc3 patch).
+const FILTER_FRAMES: u8 = 4;
 
 // A render-world specific version of FilteredEnvironmentMapLight that uses CachedTexture
 #[derive(Component, Clone)]

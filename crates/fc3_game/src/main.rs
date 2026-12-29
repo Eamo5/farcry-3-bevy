@@ -601,6 +601,9 @@ fn throttle_uploads(
 fn setup(mut commands: Commands, args: Res<Args>, mut tod: ResMut<sky::TimeOfDay>) {
     tod.hours = args.time_of_day;
     // The clock runs in play; automated runs keep a fixed time for repeatable shots.
-    tod.speed = if args.automated() { 0.0 } else { sky::CLOCK_SPEED };
+    // (FC3_CLOCK_SPEED=<times normal>, tests: an automated run's clock, else
+    // held, or a faster one.)
+    let clock = std::env::var("FC3_CLOCK_SPEED").ok().and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite() && *v >= 0.0);
+    tod.speed = sky::CLOCK_SPEED * clock.unwrap_or(if args.automated() { 0.0 } else { 1.0 });
     let _ = &mut commands;
 }
