@@ -113,6 +113,11 @@ more), and the walk carries on over the lip. Before, it was undone, and the
 capsule stuck against the second doorway of the doctor's greenhouse in some
 runs.
 
+Caught between steep faces, none of them ground, the player fell for good
+without going anywhere, and couldn't jump out (one of BAM_040's falling
+pieces held him twenty minutes). Touching something and falling, but within
+5 cm of one place for 0.5 s, he now stands (`Wedge`), with no landing's hurt.
+
 ## Havok packfiles (`<model stem>.hkx`)
 
 Most world models ship a Havok 2010.2 binary packfile beside the `.xbg`

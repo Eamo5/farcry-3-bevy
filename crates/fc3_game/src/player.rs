@@ -53,10 +53,50 @@ fn stands_on(spatial: &SpatialQuery, point: Vec3, normal: Vec3, filter: &Spatial
 /// How far past a lip, and above it, the top is looked for (m).
 const EDGE_PROBE: f32 = 0.05;
 
+/// The player caught between steep faces, none of them ground: he falls but
+/// goes nowhere. After `WEDGED_AFTER` of it he stands, and can walk or jump
+/// out (BAM_040's falling path held one twenty minutes, falling).
+#[derive(Default)]
+pub(crate) struct Wedge {
+    at: Vec3,
+    held: f32,
+}
+
+impl Wedge {
+    /// Whether he is held at `at`, `falling` while he touches something.
+    fn held(&mut self, at: Vec3, falling: bool, dt: f32) -> bool {
+        if !falling || at.distance_squared(self.at) > WEDGE_ROOM * WEDGE_ROOM {
+            *self = Wedge { at, held: 0.0 };
+            return false;
+        }
+        self.held += dt;
+        self.held >= WEDGED_AFTER
+    }
+}
+
+/// How long (s) he hangs in one place, and how far (m) he may shift in it.
+const WEDGED_AFTER: f32 = 0.5;
+const WEDGE_ROOM: f32 = 0.05;
+
 #[cfg(test)]
 mod stance_tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn a_wedged_player_stands_and_a_falling_one_does_not() {
+        let (dt, at) = (0.02, Vec3::new(5.0, 40.0, -3.0));
+        // (Jittering in place, as the solver leaves him.)
+        let mut wedge = Wedge::default();
+        let stood = (0..100).position(|i| wedge.held(at + Vec3::Y * 0.01 * (i % 2) as f32, true, dt)).unwrap() as f32 * dt;
+        assert!((0.4..0.6).contains(&stood), "{stood}");
+        assert!(wedge.held(at, true, dt), "stands on");
+        // A jump out of it, and a slide down a steep face, are no wedge.
+        assert!(!wedge.held(at + Vec3::Y * 0.1, false, dt));
+        assert!(!wedge.held(at, true, dt));
+        let mut wedge = Wedge::default();
+        assert!((0..100).all(|i| !wedge.held(at - Vec3::Y * 0.004 * i as f32, true, dt)));
+    }
 
     #[test]
     fn crouched_capsule_passes_low_roof_and_cannot_stand_inside_it() {
@@ -1143,7 +1183,7 @@ pub(crate) fn player_move(
     progress: Res<crate::progression::Progress>,
     mut actions_out: MessageWriter<crate::fp::FpAction>,
     sway: Res<crate::weapons::ScopeSway>,
-    (scripted, collision_ids, mut next_collision_log, mut commands, body, mut stamina, mut flight, ways, layers, drunk): (
+    (scripted, collision_ids, mut next_collision_log, mut commands, body, mut stamina, mut flight, ways, layers, drunk, mut wedge): (
         Res<crate::story::ScriptedPlayer>,
         Query<(Option<&crate::objects::PlacedId>, Option<&Name>, Option<&ChildOf>)>,
         Local<f32>,
@@ -1154,6 +1194,7 @@ pub(crate) fn player_move(
         Res<crate::traversal::Ways>,
         Res<crate::mission_layers::MissionLayers>,
         Res<crate::intoxication::Intoxication>,
+        Local<Wedge>,
     ),
 ) {
     let body = body.0;
@@ -1474,11 +1515,13 @@ pub(crate) fn player_move(
     // Flying into the ground in the wingsuit hurts like a fall at that speed.
     let fall_speed = if p.air == AirMode::Wingsuit { p.velocity.length() } else { -p.velocity.y };
     let mut ground_hit = false;
+    let mut touching = false;
     let start = t.translation;
     let trace = std::env::var_os("FC3_COLLISION_DEBUG").is_some() && time.elapsed_secs() >= *next_collision_log;
     let mut contacts = Vec::new();
     let out = move_and_slide.move_and_slide(&collider, start, Quat::IDENTITY, p.velocity, std::time::Duration::from_secs_f32(dt), &config, &filter, |hit| {
         if trace { contacts.push((hit.entity, hit.point, *hit.normal, hit.distance)); }
+        touching = true;
         if stands_on(&move_and_slide.spatial_query, hit.point, hit.normal.as_vec3(), &filter) {
             ground_hit = true;
         }
@@ -1580,6 +1623,9 @@ pub(crate) fn player_move(
         }
     }
     p.grounded = (ground_hit || probe_ground) && !p.swimming;
+    let wedged = wedge.held(new_pos, !p.grounded && !p.swimming && touching && p.velocity.y <= 0.0, dt);
+    p.grounded |= wedged;
+    let fall_speed = if wedged { 0.0 } else { fall_speed };
     // Landing (or swimming) puts the gear away; a wingsuit hitting a wall at
     // speed is a crash.
     let lost = (p.velocity - new_vel).length();
