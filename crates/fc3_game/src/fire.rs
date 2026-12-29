@@ -34,7 +34,7 @@ impl Plugin for FirePlugin {
             .init_resource::<Regions>()
             .init_resource::<FireEffects>()
             .add_systems(Startup, (load_fire_effects, load_fire_profiles))
-            .add_systems(Update, (ignite, spread, burn_regions, keep_burnt_ground, burn_effects, burn_damage, fire_lights).chain())
+            .add_systems(Update, (regrow, ignite, spread, burn_regions, keep_burnt_ground, burn_effects, burn_damage, fire_lights).chain())
             .add_systems(
                 PreUpdate,
                 autopilot_burn
@@ -105,6 +105,8 @@ struct Burning {
 pub struct Fires {
     burning: HashMap<Cell, Burning>,
     burnt: HashSet<Cell>,
+    /// The plants burnt away are to come back.
+    regrow: bool,
     /// Whoever started the current fire (credited with its kills).
     instigator: Option<Entity>,
     next_spread: f32,
@@ -121,6 +123,14 @@ pub struct Fires {
 }
 
 impl Fires {
+    /// Every fire out, and nothing burnt (back at a checkpoint).
+    pub fn put_out(&mut self) {
+        self.burning.clear();
+        self.burnt.clear();
+        self.instigator = None;
+        self.regrow = true;
+    }
+
     pub fn is_burning_at(&self, p: Vec3) -> bool {
         self.burning.contains_key(&cell_of(p))
     }
@@ -198,6 +208,21 @@ fn load_fire_profiles(mut fires: ResMut<Fires>) {
         if fires.zones.is_some() { "painted" } else { "no zone map" },
         fires.grass.map(|i| &fires.profiles[i].name)
     );
+}
+
+/// A plant burnt away: hidden, till its tile goes or a checkpoint is loaded.
+#[derive(Component)]
+struct BurntAway;
+
+/// Back at a checkpoint, the plants burnt since stand again.
+fn regrow(mut fires: ResMut<Fires>, plants: Query<Entity, With<BurntAway>>, mut commands: Commands) {
+    if !fires.regrow {
+        return;
+    }
+    fires.regrow = false;
+    for e in &plants {
+        commands.entity(e).remove::<BurntAway>().insert((Flammable, Visibility::Visible));
+    }
 }
 
 /// Plants per fire cell near a point (only what's spawned near the camera).
@@ -326,7 +351,7 @@ fn spread(
         fires.burnt.insert(c);
         if let Some(f) = fuel.get(&c) {
             for (e, _) in f {
-                commands.entity(*e).despawn();
+                commands.entity(*e).remove::<Flammable>().insert((BurntAway, Visibility::Hidden));
             }
             decals.add_tinted(crate::particles::DecalSheet::Sand, cell_centre(c, b.y), Vec3::Y, CELL * 1.4, rng.f32(), 0.12);
         }
@@ -375,6 +400,18 @@ impl Regions {
     pub fn unlit(&self, id: u64) -> Option<Vec3> {
         let r = self.list.as_ref()?.iter().find(|r| r.id == id && r.state == RegionState::Unlit)?;
         r.cells.iter().map(|&c| cell_centre(c, r.centre.y)).min_by(|a, b| a.distance_squared(r.centre).total_cmp(&b.distance_squared(r.centre)))
+    }
+
+    /// Back at a checkpoint: every region can catch again, as the story
+    /// waits for it to (WIL_020's fields, burnt before a death, never did).
+    /// Those the save has as burnt are found again from it, a moment later.
+    pub fn back_to_checkpoint(&mut self) {
+        for r in self.list.iter_mut().flatten() {
+            r.state = RegionState::Unlit;
+            r.burnt.clear();
+        }
+        self.kept.clear();
+        self.next = 1.0;
     }
 }
 
@@ -500,6 +537,8 @@ fn keep_burnt_ground(
     mut known: Local<usize>,
 ) {
     if regions.kept.is_empty() {
+        // (Back at a checkpoint, say: all looked at again when some are.)
+        *known = 0;
         return;
     }
     // (Every plant when cells were added, else those just in.)
@@ -704,7 +743,7 @@ const SMOKE_LINGER: (f32, f32) = (12.0, 20.0);
 fn authored_fire(
     effects: &mut FireEffects,
     fires: &Fires,
-    bushes: &Query<(Entity, &GlobalTransform, &Bush)>,
+    bushes: &Query<(Entity, &GlobalTransform, &Bush), Without<BurntAway>>,
     cam: Vec3,
     now: f32,
     rng: &mut Rng,
@@ -809,7 +848,7 @@ fn burn_effects(
     cameras: Query<&GlobalTransform, With<PlayerCamera>>,
     mut particles: ResMut<Particles>,
     mut effects: ResMut<FireEffects>,
-    bushes: Query<(Entity, &GlobalTransform, &Bush)>,
+    bushes: Query<(Entity, &GlobalTransform, &Bush), Without<BurntAway>>,
     mut commands: Commands,
 ) {
     let dt = time.delta_secs();
@@ -936,6 +975,23 @@ mod tests {
     use super::*;
     use fc3_formats::{fcb::Object, hash::name_hash};
     use std::sync::Arc;
+
+    /// Back at a checkpoint a region burnt since can be set alight again,
+    /// and no fire burns on.
+    #[test]
+    fn a_checkpoint_makes_burnt_regions_burnable_again() {
+        let region = Region { id: 7, cells: vec![(0, 0), (1, 0)], burnt: HashSet::from([(0, 0), (1, 0)]), state: RegionState::Out, centre: Vec3::ZERO, profile: None };
+        let mut regions = Regions { list: Some(vec![region]), kept: HashSet::from([(0, 0)]), ..Default::default() };
+        assert!(regions.unlit(7).is_none());
+        regions.back_to_checkpoint();
+        assert!(regions.unlit(7).is_some() && regions.kept.is_empty());
+        assert!(regions.list.as_ref().unwrap()[0].burnt.is_empty());
+
+        let mut fires = Fires::default();
+        fires.burnt.insert((0, 0));
+        fires.put_out();
+        assert!(fires.burnt.is_empty() && fires.regrow);
+    }
 
     /// A burnable region's fire cells are the cells whose centres fall in
     /// its shape (Dunia's x and y onto Bevy's x and -z), and it burns with

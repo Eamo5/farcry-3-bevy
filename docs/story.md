@@ -4367,6 +4367,12 @@ needed more of it:
   and the fire killed it, and its other steps (a pirate to go after, a door,
   a vehicle to board) moved it off mid-burn. It now goes back 30 m (or to
   where it came from) once a field catches, and the others wait meanwhile.
+* **Fields after a reload.** A field burnt since the checkpoint stayed burnt
+  after a death, while the script waited for it to catch again: the mission
+  could not be finished. Going back to a checkpoint now puts every fire out
+  (`Fires::put_out`), makes each region burnable again
+  (`Regions::back_to_checkpoint`; those the save has as burnt are kept so)
+  and brings back the plants burnt away, which are hidden rather than gone.
 * **The drug boat.** B30 sets up the pirates' boat with a
   `VehicleDamageListener`, and B40 ("Destroy the boat") is done once it
   burns (`bDrugBoatDestroyed`); it sails off along its path as B40 starts.
