@@ -4664,6 +4664,16 @@ fn run_story(
                             metas.wanted.insert(id, kind);
                         }
                     }
+                    // How a group gets about from now on (`AgentLocomotionModifier`:
+                    // 0 as ever, 1 limping, 2 in a panic).
+                    "SetLocomotionType" => {
+                        let gait = a(1).parse::<f32>().unwrap_or(0.0) as u8;
+                        let members = host.story.group_members(&a(0));
+                        debug!("story: {members:?} told to get about in way {gait}");
+                        for id in members {
+                            metas.gaits.insert(id, gait);
+                        }
+                    }
                     "MusicState" => music.request(&a(0), a(1) == "play"),
                     "CAPI_Player.StartPhoneCall" => ui.phone = Some((plain(&a(2)), a(3) == "true", 0.0)),
                     "CFCXMusicService:SetMissionMTParameters" => {

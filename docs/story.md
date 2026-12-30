@@ -386,6 +386,16 @@ is the story's own:
   him that frame (his own sight, as `npc::perceive` has it) in a fight at
   once, knowing where he is (`npc::ThreatStims`). Another emitter is noted
   and not shown.
+* **Limping, or in a panic.** `SetLocomotionType <group> <n>` (the
+  `AgentLocomotionModifier` box, eight graphs: CIT_050's freed woman, SAM_015
+  and roadside encounters): 0 as ever, 1 limping, 2 in a panic
+  (`story_actors::dress_gaits`, `gait_pace`). A limp takes the injured fast
+  walk at its own 0.94 m/s and is never a run (the plain injured walk is 0.34
+  m/s); men have an injured idle too. A panic takes the panicked idle and
+  always runs, on the ordinary run: no panicked one was found. Only the
+  story's own characters are covered, not the encounters' civilians
+  (`villagers`). Seen in the log as she was freed, not yet watched. Whether a
+  character is a woman is told by the name in the world.
 * **Hurt taken unmoved.** `SetAIFactBool <group> Domino_IgnoreHurt <on>`
   (the `SetNPCFact` box: WIL_050's Oliver while his captors are shot round
   him) has the group take its hurt without flinching or turning on whoever

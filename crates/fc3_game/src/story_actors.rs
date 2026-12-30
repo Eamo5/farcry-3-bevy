@@ -53,7 +53,7 @@ impl Plugin for StoryActorsPlugin {
             .init_resource::<CalledIn>()
             .init_resource::<Startled>()
             .init_resource::<MetaCharacters>()
-            .add_systems(Update, (startle, dress_meta_characters, simple_animation_idles, play_actor_moves).chain().run_if(in_state(crate::menu::GameState::Playing)))
+            .add_systems(Update, (startle, dress_meta_characters, dress_gaits, simple_animation_idles, play_actor_moves).chain().run_if(in_state(crate::menu::GameState::Playing)))
             .add_systems(
                 Update,
                 (
@@ -99,12 +99,18 @@ impl Startled {
 pub struct MetaCharacters {
     pub wanted: HashMap<u64, u8>,
     given: HashMap<u64, (Entity, u8)>,
+    /// How those told so get about (`SetLocomotionType`), and the rig each was
+    /// last given its clips on, with the clips it had.
+    pub gaits: HashMap<u64, u8>,
+    gaited: HashMap<u64, (Entity, u8, std::sync::Arc<crate::characters::ClipSet>)>,
 }
 
 impl MetaCharacters {
     pub fn reset(&mut self) {
         self.wanted.clear();
         self.given.clear();
+        self.gaits.clear();
+        self.gaited.clear();
     }
 }
 
@@ -158,6 +164,81 @@ fn dress_meta_characters(
             set.clips.insert(AnimKind::Walk, load(w));
         }
         rig.set_clips_blended(std::sync::Arc::new(set));
+    }
+}
+
+/// How a character gets about (`SetLocomotionType`): as ever, limping, or in
+/// a panic.
+const LIMPING: u8 = 1;
+const PANICKED: u8 = 2;
+/// The limp's own pace (m/s, its clip's root), so the feet don't slide.
+const LIMP_SPEED: f32 = 0.94;
+
+/// The clips a way of getting about has of its own (under `animations\`). A
+/// limping woman has no idle of hers, and there is no panicked run.
+fn gait_moves(gait: u8, woman: bool) -> &'static [(AnimKind, &'static str)] {
+    const LIMP: [&str; 2] = [
+        r"patrolkits\civilians\male\injured\3rdout_fulbst_injured_walkfast_+000fw_noweap.mab",
+        r"patrolkits\civilians\female\injured\3rdoutf_fulbst_injured_walkfast_+000fw_noweap.mab",
+    ];
+    match (gait, woman) {
+        (LIMPING, false) => &[
+            (AnimKind::Idle, r"patrolkits\civilians\male\injured\3rdout_fulbst_injured_idle_v00_+000fw_noweap.mab"),
+            (AnimKind::Walk, LIMP[0]),
+            (AnimKind::Run, LIMP[0]),
+        ],
+        (LIMPING, true) => &[(AnimKind::Walk, LIMP[1]), (AnimKind::Run, LIMP[1])],
+        (PANICKED, false) => &[(AnimKind::Idle, r"eventreactions\panic\male\3rdout_fulbst_panic_idle_+000fw_noweap.mab")],
+        (PANICKED, true) => &[(AnimKind::Idle, r"eventreactions\panic\female\3rdoutf_fulbst_panic_idle_+000fw_noweap.mab")],
+        _ => &[],
+    }
+}
+
+/// A task's pace (m/s) and move, by how the character gets about.
+fn gait_pace(gait: u8, run: bool) -> (f32, AnimKind) {
+    match gait {
+        LIMPING => (LIMP_SPEED, AnimKind::Walk),
+        PANICKED => (4.0, AnimKind::Run),
+        _ if run => (4.0, AnimKind::Run),
+        _ => (1.6, AnimKind::Walk),
+    }
+}
+
+/// (By their name in the world, all there is to tell by.)
+fn is_woman(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["female", "woman", "prostitute", "girl"].iter().any(|w| name.contains(w))
+}
+
+/// Characters told how to get about take its clips, over those they had, and
+/// have their own back when told to go on as ever. (Not while a scene or an
+/// action's loop has their clips.)
+fn dress_gaits(
+    host: Option<NonSend<StoryHost>>,
+    mut metas: ResMut<MetaCharacters>,
+    server: Res<AssetServer>,
+    actors: Query<&StoryActor>,
+    mut rigs: Query<&mut crate::characters::CharacterRig>,
+) {
+    let Some(host) = host.filter(|_| !metas.gaits.is_empty()) else { return };
+    for a in &actors {
+        let Some(&gait) = metas.gaits.get(&a.id) else { continue };
+        let Some(rig_e) = a.rig.filter(|_| !a.dead && !a.in_scene && !a.seated && a.base_clips.is_none()) else { continue };
+        let had = metas.gaited.get(&a.id).filter(|g| g.0 == rig_e).cloned();
+        if had.as_ref().map_or(0, |g| g.1) == gait {
+            continue;
+        }
+        let Ok(mut rig) = rigs.get_mut(rig_e) else { continue };
+        let own = had.map_or_else(|| rig.clips().clone(), |g| g.2);
+        let woman = is_woman(host.story.data().name_of(a.id).unwrap_or_default());
+        let mut set = crate::characters::ClipSet::clone(&own);
+        for (kind, path) in gait_moves(gait, woman) {
+            let path = format!(r"graphics\characters\_common\animations\{path}");
+            set.clips.insert(*kind, server.load(crate::cache_assets::cache_path(&fc3_formats::cache::anim_rel(&path))));
+        }
+        debug!("story: {} gets about in way {gait} from now on ({})", a.id, if woman { "a woman" } else { "a man" });
+        rig.set_clips_blended(std::sync::Arc::new(set));
+        metas.gaited.insert(a.id, (rig_e, gait, own));
     }
 }
 
@@ -1143,7 +1224,7 @@ fn actor_tasks(
     (mut rigs, moves, server, clips): (Query<&mut crate::characters::CharacterRig>, Res<CaMoves>, Res<AssetServer>, Res<Assets<crate::cache_assets::Fc3Clip>>),
     mut debug_actor: Local<Option<Option<u64>>>,
     (spatial, bodies): (SpatialQuery, Query<(), Or<(With<crate::npc::Npc>, With<StoryActor>, With<Player>)>>),
-    (mut relax, mut chairs): (ResMut<RelaxOrders>, ResMut<crate::npc::ChairClips>),
+    (mut relax, mut chairs, metas): (ResMut<RelaxOrders>, ResMut<crate::npc::ChairClips>, Res<MetaCharacters>),
 ) {
     let Some(mut host) = host else { return };
     let dt = time.delta_secs();
@@ -1240,7 +1321,7 @@ fn actor_tasks(
         let mut kind = AnimKind::Idle;
         let mut end = false;
         if !task.arrived {
-            let speed = if task.run { 4.0 } else { 1.6 };
+            let (speed, gait) = gait_pace(metas.gaits.get(&id).copied().unwrap_or(0), task.run);
             let next = path.first().copied().unwrap_or(task.target);
             let to = Vec3::new(next.x - t.translation.x, 0.0, next.z - t.translation.z);
             let step = speed * dt;
@@ -1296,7 +1377,7 @@ fn actor_tasks(
                     t.translation.y = y + HALF_HEIGHT;
                 }
                 t.rotation = Quat::from_rotation_y((-dir.x).atan2(-dir.z));
-                kind = if task.run { AnimKind::Run } else { AnimKind::Walk };
+                kind = gait;
             }
         } else {
             task.time += dt;
@@ -1688,6 +1769,23 @@ fn actor_deaths(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A limp is slow and never a run, a panic always one; a woman is told
+    /// by her name in the world.
+    #[test]
+    fn a_way_of_getting_about_sets_the_pace_and_the_clips() {
+        assert_eq!(gait_pace(0, false), (1.6, AnimKind::Walk));
+        assert_eq!(gait_pace(0, true), (4.0, AnimKind::Run));
+        assert_eq!(gait_pace(LIMPING, true), (LIMP_SPEED, AnimKind::Walk));
+        assert_eq!(gait_pace(PANICKED, false), (4.0, AnimKind::Run));
+        assert!(gait_moves(0, true).is_empty());
+        for (woman, dir) in [(false, r"\male\"), (true, r"\female\")] {
+            for gait in [LIMPING, PANICKED] {
+                assert!(!gait_moves(gait, woman).is_empty() && gait_moves(gait, woman).iter().all(|m| m.1.contains(dir)));
+            }
+        }
+        assert!(is_woman("Outsider_Hostile_PirateProstitute_E3_1") && !is_woman("Rebel_Assaulter_2"));
+    }
 
     /// A body is kept for an item scripts wait to see looted only when one
     /// of its own loot groups can give it: the group names the catalog's
