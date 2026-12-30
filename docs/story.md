@@ -1639,6 +1639,13 @@ to happen). The last two side missions were then done from the checkpoint before
 Two sequences the log says are missing are missing from the game's archives too,
 looked up by their paths' hashes: `waterb02_waterraisevibration.cseq` and
 `bam_055_b70_camerashake.cseq`, both camera shakes by their names.
+A tenth, from a new game (2026-12-31 to 2027-01-01), reached the end credits
+with no crash and no lost graphics device, begun again from its last checkpoint
+three times. It logged each call of the scripts that nothing acts on, and in the
+whole main story there were four: `SetLocomotionType` (done since),
+`SetAIFactEntityId` with no one named (nothing to do), `CAPI_Pawn.SetupMissionIED`
+and a `ShowUIEvent` named `interaction`. HOY_020's crawl came three hours into
+its first session (`docs/physics.md`); JAS_200's boss was gone after a reload.
 The fixes along the way are under each mission's heading. What the runs
 still stand in for: the autopilot sets the player down where a player would
 walk, and skips scenes; manual play of whole missions isn't recorded here.
