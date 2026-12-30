@@ -6765,23 +6765,20 @@ fn setup_story_ui(mut commands: Commands) {
         GlobalZIndex(2),
         children![(story_text(34.0), TextLayout::justify(Justify::Center), BannerText)],
     ));
-    // A phone call: bottom right, over the HUD's weapon line.
+    // A phone call: bottom right, over the HUD's weapon line. (The panel is
+    // inside the HUD's element: the HUD, shown again, showed it with no call.)
     commands.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            bottom: Val::Px(110.0),
-            right: Val::Px(36.0),
-            padding: UiRect::axes(Val::Px(18.0), Val::Px(12.0)),
-            border: UiRect::left(Val::Px(3.0)),
-            ..default()
-        },
-        BackgroundColor(Color::srgba(0.03, 0.04, 0.04, 0.82)),
-        BorderColor::all(Color::srgb(0.35, 0.8, 0.45)),
-        Visibility::Hidden,
+        Node { position_type: PositionType::Absolute, bottom: Val::Px(110.0), right: Val::Px(36.0), ..default() },
         GlobalZIndex(2),
-        PhonePanel,
         crate::hud::HudElement,
-        children![(story_text(18.0), PhoneText)],
+        children![(
+            Node { padding: UiRect::axes(Val::Px(18.0), Val::Px(12.0)), border: UiRect::left(Val::Px(3.0)), ..default() },
+            BackgroundColor(Color::srgba(0.03, 0.04, 0.04, 0.82)),
+            BorderColor::all(Color::srgb(0.35, 0.8, 0.45)),
+            Visibility::Hidden,
+            PhonePanel,
+            children![(story_text(18.0), PhoneText)],
+        )],
     ));
     // Hints: left, under the objective.
     commands.spawn((
