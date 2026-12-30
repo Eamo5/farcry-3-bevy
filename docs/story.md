@@ -5250,7 +5250,10 @@ there checkpoint after checkpoint for an hour:
   and the reload came, a checkpoint was taken: the boss and his men removed,
   two layers gone. Every reload then came back to that, the chase never to
   begin again, a save spoilt for a player too. None is kept now while a
-  reload is due or the player is dead.
+  failure's reload is due (`StoryHost::failure_due`). After a death alone one
+  is: DEN_040 completes a second after its last cache goes up, and with
+  checkpoints refused to a dead player too, one caught in the blast had to
+  end it again, three times over in the eighth line.
 
 ## BNG_030 to CIT_020: the cave, the convoy's fire, Willis's tracker
 

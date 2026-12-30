@@ -1141,6 +1141,8 @@ pub struct StoryHost {
     /// The last checkpoint's progress, and when a reload to it is due.
     checkpoint: Option<fc3_story::save::StorySave>,
     reload_at: Option<f32>,
+    /// A mission failed and the reload it asked for is still to come.
+    failure_due: bool,
     was_dead: bool,
     /// Put the player at the story's respawn point (a test load).
     to_respawn: bool,
@@ -1573,6 +1575,7 @@ impl StoryHost {
             objective_before: None,
             checkpoint,
             reload_at: None,
+            failure_due: false,
             was_dead: false,
             to_respawn: false,
             kept: 0,
@@ -2790,6 +2793,7 @@ fn run_story(
     host.was_dead = dead;
     if host.reload_at.is_some_and(|at| now >= at) && !dead {
         host.reload_at = None;
+        host.failure_due = false;
         let checkpoint = host.checkpoint.clone();
         // (Its ids go on past the last story's: the world keeps that one's
         // called-in men by theirs, their bodies, and the places they fight.)
@@ -4123,6 +4127,7 @@ fn run_story(
                 let text = text.map(|t| plain(&t)).unwrap_or_default();
                 ui.banner = Some((format!("Mission failed\n{text}"), 5.0));
                 ui.cards.push(MissionCard::Failed { text, quest });
+                host.failure_due |= reload;
                 if reload && host.reload_at.is_none() {
                     host.reload_at = Some(now + 4.0);
                 }
@@ -4140,6 +4145,7 @@ fn run_story(
                 ui.mission = None;
                 ui.timers.clear();
                 host.reload_at = None;
+                host.failure_due = false;
                 if let Some(save) = save {
                     if let Some(path) = slot.story_path() {
                         let tmp = path.with_extension("tmp");
@@ -4155,12 +4161,14 @@ fn run_story(
                     ui.checkpoint_reached = true;
                 }
             }
-            // (None between a failure, or a death, and its reload: JAS_200's
-            // boss got away, another block's checkpoint came a second later
-            // with him and his men gone from the world, and every reload
-            // after came back to that, the chase never to begin again.)
-            Command::Checkpoint if host.reload_at.is_some() || host.was_dead => {
-                info!("story: no checkpoint kept, a reload is due");
+            // (None between a failure and its reload: JAS_200's boss got
+            // away, a checkpoint came a second later with him and his men
+            // gone from the world, and every reload after came back to that,
+            // the chase never to begin again. After a death alone it is
+            // kept: DEN_040 completes as its last cache goes up, the player
+            // caught in the blast or not.)
+            Command::Checkpoint if host.failure_due => {
+                info!("story: no checkpoint kept, a failure's reload is due");
             }
             Command::Checkpoint => {
                 let save = host.story.save();
