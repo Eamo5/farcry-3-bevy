@@ -57,6 +57,12 @@ that each starts again on the new stream (loops from their start, the
 game's own re-sent ones as before). With no device at all it looks again
 every 3 s.
 
+`avian3d` is Avian's 0.7.0 physics crate (MIT or Apache-2.0, licence files
+alongside), with seven loops over the moving bodies run on one thread instead of
+in the task pool (`fc3 patch`: `dynamics/integrator/mod.rs` and
+`dynamics/solver/solver_body/plugin.rs`). They run for every step or substep, some
+33 times a frame, over about 70 bodies here. Nothing else is changed.
+
 `ruffle_render_wgpu`, `naga-agal` and `naga-pixelbender` are Ruffle's wgpu
 renderer and its AGAL and Pixel Bender shader compilers (MIT or Apache-2.0,
 `LICENSE.md` alongside), from Ruffle at

@@ -168,6 +168,16 @@ shorter in each of four pairs of runs (4.6 ms to 9.3 on average, two of the
 older way's runs being slow all round). `FC3_PROPAGATE_ALL=1` passes the tree
 down before every step, to compare.
 
+## Few bodies, one thread
+
+A scene has some 70 bodies that move among 20,000 that don't. Avian went over
+the 70 in the task pool, for each substep, and handing them out cost more than
+the sums. The vendored copy goes over them on one thread. A step of 72 bodies
+alone took 0.29 to 0.37 ms (middle figure, five runs) where it took 0.43 to 0.47,
+and one in a hundred over 1.0 to 1.4 ms where it was 1.8 to 11. In play the gain
+is near the noise: the physics stage was shorter in three pairs of runs of four
+(3.3 ms to 4.0 on average), whole frames no shorter.
+
 ## Bodies and transforms
 
 Avian copies every body's transform to its position before each step, moved or

@@ -28,6 +28,9 @@ bevy_pbr = { path = "vendor/bevy_pbr" }
 # Bevy's audio crate opening its output again when the device goes or the
 # default changes (see vendor/README.md).
 bevy_audio = { path = "vendor/bevy_audio" }
+# Avian with its few moving bodies gone over on one thread (see
+# vendor/README.md).
+avian3d = { path = "vendor/avian3d" }
 
 # Ruffle's AGAL shader compiler at naga 29, to match the vendored renderer,
 # its playerglobal builder reading a pre-built ABC instead of running Java,
