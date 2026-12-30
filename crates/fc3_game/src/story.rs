@@ -5692,6 +5692,12 @@ fn run_story(
                     // near plane switched over as the bomb goes down, which
                     // ours keeps as it is.)
                     "CAPI_Pawn.ShutdownGOSM" | "CAPI_Pawn.RestoreGOSM" | "CAPI_Pawn.SetNearZ" => {}
+                    // (The bomb's remote made ready and put away: its moves are
+                    // played by name, `PlayAnimation`.)
+                    "CAPI_Pawn.SetupMissionIED" => {}
+                    // (No movie of the interface has a `ShowUIEvent`: JAS_240
+                    // B30's "interaction".)
+                    "UISendEventToPlayer" if a(1) == "ShowUIEvent" => {}
                     "CAPI_NPC.WriteBlackBoardFloat" if a(1) == "ObserverEyeSpeed" => {}
                     // (JAS_130's chase, as the player goes to the back seat:
                     // the engine's passenger aim, worked in the seat's frame,
