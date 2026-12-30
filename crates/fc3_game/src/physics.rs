@@ -178,6 +178,58 @@ mod sync_tests {
             println!("{}: {:.4} ms a step", if ours { "moved only" } else { "every body" }, start.elapsed().as_secs_f64() * 2.0);
         }
     }
+    /// A long session's comings and goings (bodies made, moved, held, let go,
+    /// put to sleep, switched off and taken away) leave no contact behind in
+    /// the graph that no pair stands for.
+    #[test]
+    fn the_contact_graph_keeps_nothing_no_pair_stands_for() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default(), bevy::mesh::MeshPlugin, bevy::transform::TransformPlugin, PhysicsPlugins::default()))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_micros(15625)))
+            .insert_resource(narrow_phase_config());
+        app.finish();
+        app.cleanup();
+        let mut seed = 7u32;
+        let mut roll = move |n: u32| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed % n
+        };
+        for i in 0..200 {
+            app.world_mut().spawn((RigidBody::Static, Collider::cuboid(3.0, 1.0, 3.0), Transform::from_xyz((i % 20) as f32 * 2.5, 0.0, (i / 20) as f32 * 2.5)));
+        }
+        let mut live: Vec<Entity> = Vec::new();
+        for step in 0..4000 {
+            let at = Transform::from_xyz(roll(50) as f32, 0.5 + roll(3) as f32, roll(25) as f32);
+            let world = app.world_mut();
+            if live.len() < 60 {
+                let body = if roll(3) == 0 { RigidBody::Kinematic } else { RigidBody::Dynamic };
+                live.push(world.spawn((body, Collider::cuboid(1.0, 1.0, 1.0), at)).id());
+            }
+            let e = live[roll(live.len() as u32) as usize];
+            match roll(9) {
+                0 => {
+                    world.despawn(e);
+                    live.retain(|l| *l != e);
+                }
+                1 => *world.get_mut::<Transform>(e).unwrap() = at,
+                2 => drop(world.entity_mut(e).insert(RigidBody::Kinematic)),
+                3 => drop(world.entity_mut(e).insert(RigidBody::Dynamic)),
+                4 => drop(world.entity_mut(e).insert(Sleeping)),
+                5 => drop(world.entity_mut(e).remove::<Sleeping>()),
+                6 => drop(world.entity_mut(e).insert(ColliderDisabled)),
+                7 => drop(world.entity_mut(e).remove::<ColliderDisabled>()),
+                _ => drop(world.entity_mut(e).insert(Collider::cuboid(1.0, 1.5, 1.0))),
+            }
+            app.update();
+            let graph = app.world().resource::<ContactGraph>();
+            let (kept, pairs) = (graph.edges.all_edge_weights().count(), graph.active_pairs().len() + graph.sleeping_pairs().len());
+            assert_eq!(kept, pairs, "at step {step}, {} bodies about", live.len());
+            assert!(pairs < 60 * 40, "{pairs} pairs of {} bodies at step {step}", live.len());
+        }
+    }
+
     /// A body at a senseless speed among a field of still ones.
     #[test]
     fn a_runaway_body_does_not_touch_everything() {

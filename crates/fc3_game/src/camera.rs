@@ -532,6 +532,22 @@ fn log_freezes(
             warn!("freeze: a frame of {:.1} s, the main thread at work for {worked:.2} s of it, {compiling} pipelines compiling{hidden}", time.delta_secs());
             if !stages.is_empty() {
                 warn!("freeze: of that work, {stages}");
+                // (Contacts made and let go again within a step aren't in
+                // that count, only in how many there were ever room for.
+                // One body's bounds over half the island would do it.)
+                let most = contacts.as_ref().map_or(0, |c| c.edges.raw_edges().len());
+                if most > MANY_CONTACTS {
+                    let mut wide: Vec<_> = bodies
+                        .iter()
+                        .filter(|b| b.1.is_some_and(|b| !b.is_static()))
+                        .map(|(name, body, aabb, velocity, at)| ((aabb.max - aabb.min).max_element(), name, body, velocity.map(|v| v.0), at.translation()))
+                        .collect();
+                    // (One that isn't a number first of all.)
+                    wide.sort_by(|a, b| b.0.is_nan().cmp(&a.0.is_nan()).then(b.0.total_cmp(&a.0)));
+                    wide.truncate(3);
+                    let (kept, asleep) = contacts.as_ref().map_or((0, 0), |c| (c.edges.all_edge_weights().count(), c.sleeping_pairs().len()));
+                    warn!("freeze: {most} contacts at once at the most so far, {kept} in the graph now, {asleep} asleep; the widest moving bodies {wide:.1?}");
+                }
             }
             // (Contacts by the thousand: the physics walks a body's one by
             // one for each it lets go. HOY_020 had 27,000, and frames of 20 s.)

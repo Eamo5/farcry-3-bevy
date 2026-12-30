@@ -168,6 +168,20 @@ shorter in each of four pairs of runs (4.6 ms to 9.3 on average, two of the
 older way's runs being slow all round). `FC3_PROPAGATE_ALL=1` passes the tree
 down before every step, to compare.
 
+The crawl came again in the tenth campaign, three hours into a session, 13 s
+after HOY_020 began and moved the player across the map. Every frame's 16 steps
+took 1.8 s at first and up to 7.8 s minutes later, all in the narrow phase, one
+core at work, with 66 to 71 contacts at each frame's end. Sampled, it was in
+one short loop. A new session from the same checkpoint went through at once.
+Ruled out: a priority below normal (it was at work, not waiting), contacts kept
+by the thousand, bodies with swept detection (their stretch has no limit, but
+nothing here uses it), and contacts left in the graph with no pair to them (a
+test makes, moves, holds, sleeps, switches off and removes bodies for 4,000
+steps, and none is left). Still open: contacts made and let go again within a
+step, as one body with bounds over half the island would. A freeze now logs the
+most contacts held at once, and the widest moving bodies, once that is past
+4,000.
+
 ## Few bodies, one thread
 
 A scene has some 70 bodies that move among 20,000 that don't. Avian went over
