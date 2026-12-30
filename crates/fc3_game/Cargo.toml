@@ -28,7 +28,7 @@ avian3d = { version = "0.7", default-features = false, features = ["3d", "f32", 
 
 # The dialog telling the player the game stopped (`crash.rs`).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [features]
 # Per-system frame profiling (see `profile.rs`).

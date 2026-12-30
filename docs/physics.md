@@ -131,6 +131,14 @@ anything that is a body here). A body at 200 km/s in a row of 3,000 boxes has 3
 contacts, where it had 1,438. In a freeze with over 4,000 contacts the log names
 the three bodies with the most, with their bounds and speed.
 
+That wasn't all of it: with the limit in, a ninth campaign had two frames of
+15 s as JAS_100 ended, 17 minutes in, with fewer than 4,000 contacts. The eighth
+had four of 10 to 15 s in its first stretch as well. So a freeze with a second
+or more between the start and end of the main thread's frame now logs a second
+line: what each stretch of the frame took, Avian's own timings, the contacts,
+and the processor time the whole program used (next to none, and it was held
+up rather than at work).
+
 ## Bodies and transforms
 
 Avian copies every body's transform to its position before each step, moved or

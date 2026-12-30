@@ -14,8 +14,9 @@ impl Plugin for ScreenshotPlugin {
             app.add_systems(PostUpdate, view_mesh_debug.after(bevy::transform::TransformSystems::Propagate));
         }
         app.init_resource::<FrameWork>().add_systems(First, log_freezes).add_systems(Last, end_frame_work);
+        add_stretches(app);
         if std::env::var("FC3_HITCH").is_ok() {
-            add_hitch_log(app);
+            app.add_systems(Last, hitch_log.before(end_frame_work));
         }
         if std::env::var_os("FC3_GROUND_MAP").is_some() {
             app.add_systems(Update, ground_map);
@@ -403,7 +404,8 @@ fn end_stretch(h: &mut Hitch, next: usize) {
     h.mark = Some((now, next));
 }
 
-fn add_hitch_log(app: &mut App) {
+/// (Always on: a freeze tells its stretches too.)
+fn add_stretches(app: &mut App) {
     use avian3d::schedule::PhysicsSystems;
     use bevy::camera::visibility::VisibilitySystems;
     use bevy::transform::TransformSystems;
@@ -453,8 +455,7 @@ fn add_hitch_log(app: &mut App) {
                 stretch(6).after(TransformSystems::Propagate).before(VisibilitySystems::CheckVisibility),
                 stretch(7).after(VisibilitySystems::CheckVisibility),
             ),
-        )
-        .add_systems(Last, hitch_log);
+        );
 }
 
 /// A frame this long (s) is a freeze, logged whether or not anyone asked.
@@ -467,7 +468,10 @@ const MANY_CONTACTS: usize = 4000;
 #[derive(Resource, Default)]
 struct FrameWork {
     began: Option<std::time::Instant>,
-    last: Option<(f32, usize)>,
+    /// The program's processor time then (s).
+    used: Option<f64>,
+    /// (And its stretches, if it was long.)
+    last: Option<(f32, usize, String)>,
 }
 
 /// Always on: a frame over `FREEZE`, and how much of it the main thread was
@@ -489,10 +493,13 @@ fn log_freezes(
     let loading = loading.is_some_and(|l| l.0);
     #[cfg(not(feature = "original-ui"))]
     let loading = false;
-    if let Some((worked, compiling)) = work.last.take() {
+    if let Some((worked, compiling, stages)) = work.last.take() {
         if is_freeze(time.delta_secs(), time.elapsed_secs()) {
             let hidden = if loading { ", behind the loading screen" } else { "" };
             warn!("freeze: a frame of {:.1} s, the main thread at work for {worked:.2} s of it, {compiling} pipelines compiling{hidden}", time.delta_secs());
+            if !stages.is_empty() {
+                warn!("freeze: of that work, {stages}");
+            }
             // (Contacts by the thousand: the physics walks a body's one by
             // one for each it lets go. HOY_020 had 27,000, and frames of 20 s.)
             if let Some(contacts) = contacts.filter(|c| c.active_pairs().len() > MANY_CONTACTS) {
@@ -518,11 +525,53 @@ fn log_freezes(
         }
     }
     work.began = Some(std::time::Instant::now());
+    work.used = process_time();
 }
 
-fn end_frame_work(mut work: ResMut<FrameWork>, compiling: Option<Res<crate::pipelines::CompilingPipelines>>) {
+fn end_frame_work(
+    mut work: ResMut<FrameWork>,
+    mut hitch: ResMut<Hitch>,
+    compiling: Option<Res<crate::pipelines::CompilingPipelines>>,
+    contacts: Option<Res<avian3d::prelude::ContactGraph>>,
+) {
     let Some(began) = work.began.take() else { return };
-    work.last = Some((began.elapsed().as_secs_f32(), compiling.map_or(0, |c| c.count())));
+    let worked = began.elapsed().as_secs_f32();
+    end_stretch(&mut hitch, 0);
+    let stages = if worked >= FREEZE {
+        let parts: Vec<String> = STRETCH_NAMES.iter().zip(hitch.spent).filter(|(_, t)| *t >= 50.0).map(|(n, t)| format!("{n} {:.2}", t / 1000.0)).collect();
+        let [broad, narrow, solver, trees] = hitch.avian.map(|t| t / 1000.0);
+        let used = process_time().zip(work.used).map_or(-1.0, |(now, then)| (now - then) as f32);
+        format!(
+            "{} s; {} physics steps (broad {broad:.2}, narrow {narrow:.2}, solver {solver:.2}, trees {trees:.2}), {} contacts; the program used {used:.2} s of processor time",
+            parts.join(", "),
+            hitch.steps,
+            contacts.map_or(0, |c| c.active_pairs().len()),
+        )
+    } else {
+        String::new()
+    };
+    work.last = Some((worked, compiling.map_or(0, |c| c.count()), stages));
+}
+
+/// Processor time all the program's threads have used (s): next to none over
+/// a long frame, and it was held up, not at work.
+#[cfg(windows)]
+fn process_time() -> Option<f64> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let mut t = [FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 }; 4];
+    let [made, gone, kernel, user] = &mut t;
+    // SAFETY: the process's own handle, and four times to write to.
+    if unsafe { GetProcessTimes(GetCurrentProcess(), made, gone, kernel, user) } == 0 {
+        return None;
+    }
+    let secs = |f: FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64 / 1.0e7;
+    Some(secs(t[2]) + secs(t[3]))
+}
+
+#[cfg(not(windows))]
+fn process_time() -> Option<f64> {
+    None
 }
 
 /// (Not as the game starts, its first frames long by nature.)
