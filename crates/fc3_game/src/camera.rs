@@ -459,6 +459,8 @@ fn add_hitch_log(app: &mut App) {
 
 /// A frame this long (s) is a freeze, logged whether or not anyone asked.
 const FREEZE: f32 = 1.0;
+/// More contacts than this in a freeze, and whose they are is logged too.
+const MANY_CONTACTS: usize = 4000;
 
 /// When this frame's work on the main thread began, and how long the last
 /// one's took (s), with the pipelines then compiling.
@@ -474,6 +476,14 @@ fn log_freezes(
     time: Res<Time<Real>>,
     mut work: ResMut<FrameWork>,
     #[cfg(feature = "original-ui")] loading: Option<Res<crate::original_ui::LoadingUp>>,
+    contacts: Option<Res<avian3d::prelude::ContactGraph>>,
+    #[allow(clippy::type_complexity)] bodies: Query<(
+        Option<&Name>,
+        Option<&avian3d::prelude::RigidBody>,
+        &avian3d::prelude::ColliderAabb,
+        Option<&avian3d::prelude::LinearVelocity>,
+        &GlobalTransform,
+    )>,
 ) {
     #[cfg(feature = "original-ui")]
     let loading = loading.is_some_and(|l| l.0);
@@ -483,6 +493,28 @@ fn log_freezes(
         if is_freeze(time.delta_secs(), time.elapsed_secs()) {
             let hidden = if loading { ", behind the loading screen" } else { "" };
             warn!("freeze: a frame of {:.1} s, the main thread at work for {worked:.2} s of it, {compiling} pipelines compiling{hidden}", time.delta_secs());
+            // (Contacts by the thousand: the physics walks a body's one by
+            // one for each it lets go. HOY_020 had 27,000, and frames of 20 s.)
+            if let Some(contacts) = contacts.filter(|c| c.active_pairs().len() > MANY_CONTACTS) {
+                let mut of: std::collections::HashMap<Entity, usize> = std::collections::HashMap::new();
+                for pair in contacts.active_pairs() {
+                    *of.entry(pair.collider1).or_default() += 1;
+                    *of.entry(pair.collider2).or_default() += 1;
+                }
+                let mut most: Vec<_> = of.into_iter().collect();
+                most.sort_by(|a, b| b.1.cmp(&a.1));
+                for (e, n) in most.into_iter().take(3) {
+                    if let Ok((name, body, aabb, velocity, at)) = bodies.get(e) {
+                        warn!(
+                            "freeze: {n} of {} contacts are of {e} {name:?} ({body:?}) at {:?}, its bounds {:?} m, its speed {:?}",
+                            contacts.active_pairs().len(),
+                            at.translation(),
+                            aabb.max - aabb.min,
+                            velocity.map(|v| v.0)
+                        );
+                    }
+                }
+            }
         }
     }
     work.began = Some(std::time::Instant::now());
