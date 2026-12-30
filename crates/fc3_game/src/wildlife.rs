@@ -2698,6 +2698,10 @@ mod tests {
         .add_message::<crate::npc::Noise>()
         .add_message::<DamageEvent>().add_message::<AnimalBite>()
         .add_systems(Update, (bind, animal_ai, animal_deaths, skin_animals, despawn_animals).chain());
+        // (The physics' own set-up: a slow machine has it step, and without
+        // this it found its resources missing.)
+        app.finish();
+        app.cleanup();
         let player = app.world_mut().spawn((player(), Transform::from_xyz(0.0, crate::player::HALF_HEIGHT, 0.0), Health::new(100.0))).id();
         let position = Transform::from_xyz(1.0, crate::player::HALF_HEIGHT, 0.0);
         let mut actor = StoryActor::new(42, None, false);
