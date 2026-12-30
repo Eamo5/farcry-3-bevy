@@ -5850,8 +5850,9 @@ of Sam's, 28 m near and 32 m far, that warns on the screen).
   had taken one up before he was told to lead, as a reload brought him in: he
   walked 83 m to it, stood there and never led. Told to lead or follow, a
   companion now leaves a point he took up by himself (`leave_offered`); one a
-  script gave him he keeps. B30 completed from its checkpoint twice, a reload
-  in each, though whether he was offered the point there wasn't seen.
+  script gave him he keeps. Carried on from B30, the same line had him sent to
+  that point again after a reload; told to lead 7 s later, he left it and led
+  on to the last bomb.
 
 * **What a count waits for.** The autopilot's stall report now lists the
   groups blocks count down with their members still alive, whether in
