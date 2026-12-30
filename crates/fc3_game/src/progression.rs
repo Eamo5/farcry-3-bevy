@@ -473,6 +473,9 @@ pub struct Progress {
     /// Burnable regions a script saved as burnt (`SaveBurnedRegionEntity`:
     /// WIL_020's fields), which stay burnt.
     pub burnt_regions: std::collections::BTreeSet<u64>,
+    /// The story's dead with a mission's item still on them, and where they
+    /// lie (Bevy, the capsule's centre): a reload has them there again.
+    pub bodies: std::collections::BTreeMap<u64, [f32; 3]>,
 }
 
 impl Default for Progress {
@@ -514,6 +517,7 @@ impl Default for Progress {
             costume: false,
             tutorials: Default::default(),
             burnt_regions: Default::default(),
+            bodies: Default::default(),
         }
     }
 }
@@ -656,6 +660,9 @@ impl Progress {
         for id in &self.burnt_regions {
             s += &format!("burntregion {id}\n");
         }
+        for (id, [x, y, z]) in &self.bodies {
+            s += &format!("body {id} {x} {y} {z}\n");
+        }
         s
     }
 
@@ -752,6 +759,13 @@ impl Progress {
             }
             "removedplan" => {
                 self.removed_plans.insert(rest.trim().to_ascii_lowercase());
+            }
+            "body" => {
+                let id = it.next().and_then(|v| v.parse().ok());
+                let at: Vec<f32> = it.filter_map(|v| v.parse().ok()).collect();
+                if let (Some(id), &[x, y, z]) = (id, at.as_slice()) {
+                    self.bodies.insert(id, [x, y, z]);
+                }
             }
             "burntregion" => {
                 if let Ok(id) = rest.trim().parse() {

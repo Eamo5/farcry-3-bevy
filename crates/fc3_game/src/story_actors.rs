@@ -943,7 +943,12 @@ fn spawn_actors(
     faces: Option<ResMut<crate::faces::FaceLibrary>>,
     placements: Res<crate::story::EntityPlacements>,
     damage: Res<crate::combat::DamageTable>,
-    (seats, vehicles): (Res<crate::vehicles::StorySeatRequests>, Query<(&Transform, &crate::vehicles::Vehicle), Without<Player>>),
+    (seats, vehicles, progress, crafting): (
+        Res<crate::vehicles::StorySeatRequests>,
+        Query<(&Transform, &crate::vehicles::Vehicle), Without<Player>>,
+        Res<crate::progression::Progress>,
+        Option<Res<crate::crafting::CraftCatalog>>,
+    ),
 ) {
     let (Some(host), Some(chars)) = (host, chars) else { return };
     let mut faces = faces;
@@ -964,6 +969,16 @@ fn spawn_actors(
         *kitted = (key, data.entities.values().filter(|e| kit_of(e).is_some()).map(|e| e.id).collect());
     }
     let listened = host.story.listened_members();
+    // Whether a script still waits for a mission's item one of the dead has.
+    let mut waits: Option<Vec<u32>> = None;
+    let mut awaited = |e: &fc3_story::data::Entry| {
+        let Some(c) = crafting.as_ref() else { return false };
+        let own = e.component("CFCXPawnLootComponent").and_then(|l| crate::pickups::OwnLoot::from_component(l));
+        own.filter(|o| o.gives_quest_item(c)).is_some_and(|o| {
+            let wanted = waits.get_or_insert_with(|| c.still_wanted(host.story.watched_loot_filters(), &progress.loot));
+            o.gives(&c.groups, |id| c.item(id).map(|i| i.name_id), wanted)
+        })
+    };
     let called_in = arrivals.0.iter().map(|(e, field)| (e, Some(*field)));
     for (e, field) in kitted.1.iter().filter_map(|id| data.entities.get(id)).map(|e| (e, None)).chain(called_in) {
         if budget == 0 {
@@ -974,9 +989,22 @@ fn spawn_actors(
             arrived.insert(e.id);
             continue;
         }
-        if have.contains(&e.id) || !host.story.is_loaded(e.id) || host.story.is_dead(e.id) {
+        if have.contains(&e.id) || !host.story.is_loaded(e.id) {
             continue;
         }
+        // (The dead stay away, but for one a mission's item is still to be
+        // taken from: he lies where he fell, or, a save from before that was
+        // kept, where he was placed. JAS_200's boss was gone after a reload
+        // with the role sheet on him, and the story could go no further.)
+        let body: Option<Option<Vec3>> = if host.story.is_dead(e.id) {
+            match progress.bodies.get(&e.id) {
+                Some(p) => Some(Some(Vec3::from(*p) - Vec3::Y * HALF_HEIGHT)),
+                None if awaited(e) => Some(None),
+                None => continue,
+            }
+        } else {
+            None
+        };
         let animal = if e.component("CAIDogNetworkComponent").is_some() {
             crate::wildlife::story_species("attackdog_fc3")
         } else {
@@ -1014,7 +1042,7 @@ fn spawn_actors(
         // with it, however far (a convoy's crew, out of sight): the seat
         // takes him.
         let boarding = seats.boarding(e.id).and_then(|v| vehicles.iter().find(|(_, x)| x.story_id() == v)).map(|(t, _)| t.translation + Vec3::Y);
-        let at = boarding.unwrap_or(pose.translation);
+        let at = body.flatten().or(boarding).unwrap_or(pose.translation);
         if boarding.is_none() && at.distance(pt.translation) > if listened.contains(&e.id) { SPAWN_BUSY } else { SPAWN } {
             continue;
         }
@@ -1108,6 +1136,10 @@ fn spawn_actors(
         if field.is_some() {
             arrived.insert(e.id);
             called.0.insert(e.id, e.clone());
+        }
+        if body.is_some() {
+            commands.entity(root).insert((crate::combat::DieOnSpawn, crate::npc::KeepsWeapon));
+            info!("story: {} lies dead at {at:.1?} again, a mission's item on him", e.id);
         }
         debug!("story actor {} ({}) at {:.0} m, rig {}, fighter {:?}", e.name, e.id, at.distance(pt.translation), rig.is_some(), fighter);
     }
@@ -1699,14 +1731,15 @@ pub struct KeptBody;
 
 fn keep_watched_bodies(
     host: Option<NonSend<StoryHost>>,
-    actors: Query<(Entity, &StoryActor, Has<KeptBody>, Option<&crate::pickups::OwnLoot>, Has<crate::pickups::Searched>)>,
+    actors: Query<(Entity, &StoryActor, &Transform, Has<KeptBody>, Option<&crate::pickups::OwnLoot>, Has<crate::pickups::Searched>)>,
     crafting: Option<Res<crate::crafting::CraftCatalog>>,
+    mut progress: ResMut<crate::progression::Progress>,
     mut commands: Commands,
 ) {
     let Some(host) = host else { return };
     // (Asked of the scripts only when there is a body to ask about.)
     let mut wanted: Option<Vec<u32>> = None;
-    for (e, a, kept, own, searched) in &actors {
+    for (e, a, t, kept, own, searched) in &actors {
         let mut carries = |own: &crate::pickups::OwnLoot| {
             let wanted = wanted.get_or_insert_with(|| host.story.watched_loot_filters());
             crafting.as_ref().is_some_and(|c| own.gives(&c.groups, |id| c.item(id).map(|i| i.name_id), wanted))
@@ -1716,7 +1749,16 @@ fn keep_watched_bodies(
         // listened for his role sheet, his body sank away meanwhile, and B50
         // waited for good.)
         let quest_item = |own: &crate::pickups::OwnLoot| crafting.as_ref().is_some_and(|c| own.gives_quest_item(c));
-        let keep = a.dead && (host.story.watches_entity(a.id) || (!searched && own.is_some_and(|o| quest_item(o) || carries(o))));
+        let item = a.dead && !searched && own.is_some_and(|o| quest_item(o) || carries(o));
+        let keep = a.dead && (item || host.story.watches_entity(a.id));
+        // (Where he lies goes with a checkpoint, until he is searched.)
+        if item {
+            if progress.bodies.get(&a.id).is_none_or(|p| t.translation.distance(Vec3::from(*p)) > 0.5) {
+                progress.bodies.insert(a.id, t.translation.to_array());
+            }
+        } else if a.dead && progress.bodies.contains_key(&a.id) {
+            progress.bodies.remove(&a.id);
+        }
         if keep && !kept {
             commands.entity(e).insert(KeptBody);
         } else if !keep && kept {

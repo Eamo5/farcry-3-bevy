@@ -855,6 +855,7 @@ mod tests {
                 p.pawn = Some("player:MainCharacter/PawnPlayer.PawnPlayer_Privateer".into());
                 p.tutorials.insert("WANTED Dead".into());
                 p.burnt_regions.insert(2075406596879419402);
+        p.bodies.insert(2075712145305114967, [-788.35, 141.4, 858.66]);
                 p
             },
             backup: Some(SavedBackup {

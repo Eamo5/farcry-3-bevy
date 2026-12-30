@@ -6643,6 +6643,24 @@ fn floor_near(spatial: &avian3d::prelude::SpatialQuery, heights: &crate::terrain
     heights.height_at(feet).filter(|g| (g - near).abs() < 2.0)
 }
 
+/// Where to stand to search a body: any side of it with a floor at about its
+/// height, another each time (`go`), else right over it. (One side alone,
+/// a ledge over it or a drop, was gone to for twenty minutes: JAS_200's boss.)
+fn beside_body(spatial: &avian3d::prelude::SpatialQuery, heights: &crate::terrain::Heightfield, me: Entity, body: Vec3, go: u32) -> Vec3 {
+    let feet = body.y - crate::player::HALF_HEIGHT;
+    let sides: Vec<Vec3> = (0..16)
+        .filter_map(|i| {
+            let out = Quat::from_rotation_y(i as f32 * std::f32::consts::FRAC_PI_4) * Vec3::Z * if i < 8 { 0.9 } else { 1.3 };
+            let at = body + out;
+            floor_near(spatial, heights, me, at, feet).filter(|y| (y - feet).abs() < 1.2).map(|y| at.with_y(y))
+        })
+        .collect();
+    if sides.is_empty() {
+        return body.with_y(feet);
+    }
+    sides[go as usize % sides.len()]
+}
+
 /// The ground under a point at a height (Dunia `x, y`, under `top`): the
 /// first surface below it (a deck, a floor), else the terrain's.
 fn ground_under(spatial: &avian3d::prelude::SpatialQuery, heights: &crate::terrain::Heightfield, x: f32, y: f32, top: f32) -> Option<f32> {
@@ -8377,7 +8395,12 @@ fn autopilot_loot(
                 set_down_if_aloft(&spatial, &heights, me, &mut at, &mut player);
                 return;
             }
-            feet.y = feet_near(&spatial, &heights, me, feet, his_feet).max(his_feet - 0.5);
+            if nh.dead {
+                feet = beside_body(&spatial, &heights, me, nt.translation, chased.2 + (now / 6.0) as u32);
+                debug!("story autopilot: {} lies at {:.1?}; beside him at {feet:.1?}", actor.id, nt.translation);
+            } else {
+                feet.y = feet_near(&spatial, &heights, me, feet, his_feet).max(his_feet - 0.5);
+            }
             teleport(&mut at, &mut player, to_dunia(feet), 0.0);
             host.reset_quiet();
             return;

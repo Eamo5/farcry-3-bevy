@@ -6022,6 +6022,22 @@ start, its crew seated, then driven along its way), and being seen fails it.
   story lock. From the B40 checkpoint the sheet was taken and JAS_200
   completed.
 
+* **The boss gone after a reload.** In the tenth line B50 was reloaded with
+  the boss dead and not yet searched: the dead were left out of the world, the
+  role sheet with them, and the story could go no further, for a player who
+  died or saved just then either. A dead character with a mission's item on
+  him is now kept in the save with where he lies (`Progress::bodies`, `body`
+  lines) until he is searched, and comes back there dead (`spawn_actors`). In
+  a save from before, one whose quest item a script still waits for, and the
+  player hasn't got, comes back where he was placed: that very checkpoint
+  went on to complete JAS_200 in two minutes. Coming back where he fell is
+  tested only as far as the save's lines.
+
+* **Beside the body.** Before that reload the autopilot had gone to his body
+  156 times and not searched it: it stood on one side of him only, where the
+  surface was out of his reach. It now takes any side with a floor at about
+  his height, another each time, else stands over him (`beside_body`).
+
 * **Find an RPG.** Played again from HOY_010 (`full7`), B40 failed time
   after time: the sniper rifle was spent, the boss drove off in his 4x4,
   and the autopilot never took up the RPGs lying by the mine. Out of
