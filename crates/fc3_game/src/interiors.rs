@@ -93,6 +93,27 @@ impl IndoorLight {
     }
 }
 
+/// The light a sprite that takes the scene's is drawn in: the daylight's,
+/// or indoors the room's or the cave's own, as the eye is open to it (by the
+/// daylight, a cave's haze shone in the dark).
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct SpriteLight<'w, 's> {
+    indoor: ResMut<'w, IndoorLight>,
+    scene: Res<'w, crate::sky::SceneExposure>,
+    daylight: Res<'w, crate::clouds::Daylight>,
+    lens: Query<'w, 's, &'static bevy::camera::Exposure, With<PlayerCamera>>,
+}
+
+impl SpriteLight<'_, '_> {
+    pub(crate) fn at(&mut self, at: Vec3) -> Vec3 {
+        let day = self.daylight.0;
+        let outside = Vec3::splat(0.12 + 0.88 * day);
+        let (Some(unit), Ok(lens)) = (self.scene.unit, self.lens.single()) else { return outside };
+        let Some(room) = self.indoor.about(at) else { return outside };
+        (ambient_light(&room, day, unit)[2] * lens.exposure()).min(outside)
+    }
+}
+
 fn load_interiors(
     info: Res<crate::data::CacheInfo>,
     mut interiors: ResMut<Interiors>,

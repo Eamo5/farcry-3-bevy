@@ -1279,7 +1279,6 @@ struct FxMesh;
 #[allow(clippy::too_many_arguments)]
 fn draw(
     mut library: ResMut<Library>,
-    daylight: Res<crate::clouds::Daylight>,
     cameras: Query<&GlobalTransform, With<PlayerCamera>>,
     mut batches: Query<(&FxBatch, &Mesh3d, &mut Transform, &mut Visibility, &mut QuadStore), Without<FxMesh>>,
     (mut shown, models): (Query<(&mut Transform, &mut Visibility), (With<FxMesh>, Without<FxBatch>)>, Res<Assets<crate::cache_assets::Fc3Model>>),
@@ -1289,7 +1288,7 @@ fn draw(
     mut buffers: ResMut<Assets<bevy::render::storage::ShaderBuffer>>,
     server: Res<AssetServer>,
     mut commands: Commands,
-    (mut indoor, scene, lens): (ResMut<crate::interiors::IndoorLight>, Res<crate::sky::SceneExposure>, Query<&bevy::camera::Exposure, With<PlayerCamera>>),
+    mut lit: crate::interiors::SpriteLight,
 ) {
     let Ok(cam) = cameras.single() else { return };
     // Batches for sheets not yet drawn (from their storage buffers: their
@@ -1324,8 +1323,6 @@ fn draw(
     let right = cam.right().as_vec3();
     let up = cam.up().as_vec3();
     let view = cam.forward().as_vec3();
-    let ambient = 0.12 + 0.88 * daylight.0;
-    let lens = lens.single().map_or(0.0, |e| e.exposure());
     for (batch, mesh, mut tr, mut vis, mut store) in &mut batches {
         tr.translation = origin;
         let mut live: Vec<(&Particle, Vec3)> =
@@ -1352,15 +1349,7 @@ fn draw(
             // made linear, as the sheets are. Taken as linear, a flame's
             // orange had shown as a pale salmon.)
             let colour = linear(p.colour.unwrap_or_else(|| gradient(&em.colours, t)));
-            // (Indoors, by the room's or the cave's own light, as the eye is
-            // open to it: by the daylight, a cave's haze shone in the dark.)
-            let light = if !em.lit {
-                Vec3::ONE
-            } else if let Some((room, unit)) = scene.unit.and_then(|u| Some((indoor.about(pos)?, u))) {
-                (crate::interiors::ambient_light(&room, daylight.0, unit)[2] * lens).min(Vec3::splat(ambient))
-            } else {
-                Vec3::splat(ambient)
-            };
+            let light = if em.lit { lit.at(pos) } else { Vec3::ONE };
             // (What glows: light added, and brightness as coverage.)
             let colour = colour * light * if batch.0.mode != 1 { em.brightness } else { 1.0 };
             // (A size is the particle's half-extent, its radius.)

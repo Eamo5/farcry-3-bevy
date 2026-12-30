@@ -680,7 +680,8 @@ engine's). `SHLighting` sheets darken with the daylight; inside an
 interior volume (`interiors::IndoorLight`: a building's box or a cave's shape,
 those on mission layers left out) they take its ambient at the camera's exposure
 instead, as the surfaces about them do. By the daylight, a cave's haze shone
-white in the dark. `NearClippingAlpha`
+white in the dark. The stand-in sprites that are lit (gun smoke, dust, a
+wreck's smoke: `particles`) ask the same (`interiors::SpriteLight`). `NearClippingAlpha`
 fades a sprite out between `NearClippingEnd` and `NearClippingStart` from the
 camera (a flamethrower's fireballs, impacts' smoke); `FarClippingAlpha` or
 `FarClippingRate` fades it out far off. A sprite shrinks as it nears the

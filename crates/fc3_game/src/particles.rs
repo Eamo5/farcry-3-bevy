@@ -721,7 +721,7 @@ pub(crate) fn frame_uv(index: u32, cols: u32, rows: u32) -> (Vec2, Vec2) {
 fn build_batches(
     mut particles: ResMut<Particles>,
     decals: Res<Decals>,
-    daylight: Res<crate::clouds::Daylight>,
+    mut lit: crate::interiors::SpriteLight,
     cameras: Query<&GlobalTransform, With<PlayerCamera>>,
     mut batches: Query<(Entity, &Batch, &Mesh3d, &mut Transform, &mut Visibility, Option<&mut QuadStore>)>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -733,8 +733,6 @@ fn build_batches(
     let right = cam.right().as_vec3();
     let up = cam.up().as_vec3();
     let view = cam.forward().as_vec3();
-    // Smoke and dust follow the light level; fire doesn't.
-    let ambient = 0.12 + 0.88 * daylight.0;
     let sprites = std::mem::take(&mut particles.sprites);
     let fading = decals.list.iter().any(|d| d.age > DECAL_LIFE - DECAL_FADE);
     for (e, batch, mesh, mut tr, mut vis, store) in &mut batches {
@@ -774,8 +772,9 @@ fn build_batches(
                         let (s, c) = p.rot.sin_cos();
                         (right * (c * w) + up * (s * w), up * (c * h) - right * (s * h))
                     };
-                    let light = if p.lit { ambient } else { 1.0 };
-                    let colour = Vec4::new(p.colour.x * light, p.colour.y * light, p.colour.z * light, p.colour.w * p.alpha());
+                    // Smoke and dust follow the light level; fire doesn't.
+                    let light = if p.lit { lit.at(p.pos) } else { Vec3::ONE };
+                    let colour = Vec4::new(p.colour.x * light.x, p.colour.y * light.y, p.colour.z * light.z, p.colour.w * p.alpha());
                     quads.push(p.pos - origin, x, y, frame_uv(p.frame_index(frames), d.cols, d.rows), -view, colour);
                 }
             }
