@@ -1626,6 +1626,9 @@ checkpoint it went the whole way, twice. A vehicle held on its path now logs why
 on its way by and the shop stayed open for two hours; a shop left open is closed
 after 20 s now, as a pause menu is (`menu::autopilot_unpause`; built, not yet seen
 to happen). The last two side missions were then done from the checkpoint before.
+Two sequences the log says are missing are missing from the game's archives too,
+looked up by their paths' hashes: `waterb02_waterraisevibration.cseq` and
+`bam_055_b70_camerashake.cseq`, both camera shakes by their names.
 The fixes along the way are under each mission's heading. What the runs
 still stand in for: the autopilot sets the player down where a player would
 walk, and skips scenes; manual play of whole missions isn't recorded here.
