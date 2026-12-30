@@ -979,6 +979,17 @@ fn born_at(carry: f32, after: usize, rate: f32, dt: f32) -> f32 {
     ((carry + after as f32) / rate.max(1e-6)).min(dt) - dt
 }
 
+/// `FC3_FX_DEBUG`: the time spent releasing and drawing (us), and the frames.
+static SPENT: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
+struct Spent(usize, std::time::Instant);
+
+impl Drop for Spent {
+    fn drop(&mut self) {
+        SPENT[self.0].fetch_add(self.1.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 #[allow(clippy::type_complexity)]
 fn emit(
     time: Res<Time>,
@@ -994,6 +1005,7 @@ fn emit(
     if dt <= 0.0 {
         return;
     }
+    let _spent = Spent(0, std::time::Instant::now());
     let now = time.elapsed_secs();
     // (Those of effects gone, and long quiet, forgotten.)
     if library.sounded.len() > 64 {
@@ -1001,6 +1013,23 @@ fn emit(
     }
     // (Shapes facing the camera: its right, its way back, its up.)
     let facing = cameras.single().map_or(Mat3::IDENTITY, |c| Mat3::from_cols(c.right().as_vec3(), c.back().as_vec3(), c.up().as_vec3()));
+    // (Once over the particles for all the effects: those that follow theirs
+    // moved with it, and how many each emitter has that outlive this frame.
+    // Gone over again for each effect, it took 6 ms in HOY_020's camp.)
+    let mut alive: HashMap<(usize, Entity), usize> = HashMap::new();
+    {
+        let places: HashMap<Entity, bevy::math::Affine3A> = effects.iter().filter(|e| e.3.is_some()).map(|e| (e.0, e.2.affine())).collect();
+        for p in library.particles.iter_mut() {
+            if p.space.is_some() {
+                if let Some(place) = places.get(&p.owner) {
+                    p.space = Some(*place);
+                }
+            }
+            if p.age + dt < p.life {
+                *alive.entry((p.emitter, p.owner)).or_default() += 1;
+            }
+        }
+    }
     for (entity, fx, at, clock, once, unlit) in &mut effects {
         let Some(ids) = library.effect(fx.0).cloned() else { continue };
         let Some(mut clock) = clock else {
@@ -1031,9 +1060,6 @@ fn emit(
             continue;
         }
         let (_, turn, place) = at.to_scale_rotation_translation();
-        for p in library.particles.iter_mut().filter(|p| p.owner == entity && p.space.is_some()) {
-            p.space = Some(at.affine());
-        }
         for (k, &id) in ids.iter().enumerate() {
             if !clock.active[k] {
                 continue;
@@ -1060,7 +1086,7 @@ fn emit(
                     clock.carry[k] += rate * dt;
                     if clock.carry[k] >= DUE {
                         // (Those whose life ends this frame make room.)
-                        let alive = library.particles.iter().filter(|p| p.emitter == id && p.owner == entity && p.age + dt < p.life).count();
+                        let alive = alive.get(&(id, entity)).copied().unwrap_or(0);
                         owed = due(&mut clock.carry[k], em.max.saturating_sub(alive + n as usize));
                     }
                 }
@@ -1105,7 +1131,7 @@ fn emit(
             if spawn == 0 || (em.batch.is_none() && em.mesh.is_none() && em.child.is_none()) {
                 continue;
             }
-            let alive = library.particles.iter().filter(|p| p.emitter == id && p.owner == entity && p.age + dt < p.life).count();
+            let alive = alive.get(&(id, entity)).copied().unwrap_or(0);
             let room = library.emitters[id].max.saturating_sub(alive);
             let count = (spawn as usize).min(room);
             for i in 0..count {
@@ -1187,7 +1213,9 @@ const CHILD_POOLS: usize = 8;
 const LIGHT_SCALE: f32 = 2.0e4;
 
 fn simulate(time: Res<Time>, mut library: ResMut<Library>, effects: Query<&AuthoredFx>, mut last: Local<f32>, mut sfx: MessageWriter<crate::sound::PlaySfx>) {
-    // `FC3_FX_DEBUG`: how many effects play and particles live, each 2 s.
+    SPENT[2].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // `FC3_FX_DEBUG`: how many effects play and particles live, and what they
+    // take, each 2 s.
     if std::env::var_os("FC3_FX_DEBUG").is_some() && time.elapsed_secs() - *last > 2.0 {
         *last = time.elapsed_secs();
         let mut by: HashMap<&str, usize> = HashMap::new();
@@ -1197,7 +1225,9 @@ fn simulate(time: Res<Time>, mut library: ResMut<Library>, effects: Query<&Autho
         let mut top: Vec<_> = by.into_iter().collect();
         top.sort_by(|a, b| b.1.cmp(&a.1));
         top.truncate(6);
-        info!("authored fx: {} playing, {} particles, most {:?}", effects.iter().count(), library.particles.len(), top);
+        let [emit, draw, frames] = [0, 1, 2].map(|i| SPENT[i].swap(0, std::sync::atomic::Ordering::Relaxed) as f32);
+        let per = |us: f32| us / 1000.0 / frames.max(1.0);
+        info!("authored fx: {} playing, {} particles, {:.2} ms a frame releasing, {:.2} drawing, most {:?}", effects.iter().count(), library.particles.len(), per(emit), per(draw), top);
     }
     let dt = time.delta_secs();
     if dt <= 0.0 {
@@ -1319,14 +1349,21 @@ fn draw(
         let e = batch.id();
         library.batches.insert(key, e);
     }
+    let _spent = Spent(1, std::time::Instant::now());
     let origin = cam.translation();
     let right = cam.right().as_vec3();
     let up = cam.up().as_vec3();
     let view = cam.forward().as_vec3();
+    // (Sorted into their batches once, not looked through for each.)
+    let mut sorted: HashMap<&BatchKey, Vec<(&Particle, Vec3)>> = HashMap::new();
+    for p in &library.particles {
+        if let Some(key) = library.emitters[p.emitter].batch.as_ref() {
+            sorted.entry(key).or_default().push((p, p.world_pos()));
+        }
+    }
     for (batch, mesh, mut tr, mut vis, mut store) in &mut batches {
         tr.translation = origin;
-        let mut live: Vec<(&Particle, Vec3)> =
-            library.particles.iter().filter(|p| library.emitters[p.emitter].batch.as_ref() == Some(&batch.0)).map(|p| (p, p.world_pos())).collect();
+        let mut live = sorted.remove(&batch.0).unwrap_or_default();
         if batch.0.mode != 0 {
             live.sort_by(|a, b| b.1.distance_squared(origin).total_cmp(&a.1.distance_squared(origin)));
         }

@@ -364,8 +364,13 @@ it there is none. The faint haze in rooms and caves (`fc3_area_myst_interior`,
 older list is written again.
 Left out: quest and cinematic effects, lamp glows (the lamps draw their own:
 the lanterns' `lightfx_lantern`, the street lights' glowing parts), interiors,
-and the rest. `FC3_FX_DEBUG` logs how many effects play and how many particles
-live, every 2 s.
+and the rest. `FC3_FX_DEBUG` logs how many effects play, how many particles
+live, and what releasing and drawing them takes a frame, every 2 s.
+
+The particles are gone over once a frame for all the effects, and sorted into
+their batches once, not again for each effect and batch. With some 6,600 about
+(130 effects, HOY_020's camp) releasing them went from 4.1 ms a frame to 0.5,
+drawing from 3.2 to 1.8; with 250, both take about 0.1 ms either way.
 
 Authored effects. Some effects are played as their definitions have them
 (`authored_fx`), not as flipbook stand-ins. `particle_effects::AUTHORED_EFFECTS`
