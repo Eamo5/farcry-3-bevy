@@ -1100,6 +1100,10 @@ gives it in the open) times how much sky the probes see that way, plus the
 bounce, the basis directions weighed by the game's own ambient weights
 (`max(n·b, 0)²` for the three upward, `n·b / 2 + 1/2` for the down one).
 Where no probe is near (in the air) a voxel takes the environment map's light.
+The sectors' probes are read off the main thread as the camera enters another
+(13 files for a row; read there and then, they held a frame up for 1 ms to 5.7 s
+in one run on a loaded machine), the old kept until the new are in; with none
+near, as on arriving somewhere, they are read at once.
 The volume is built off the main thread whenever the camera moves a voxel or
 the probes are relit, and Bevy shades with it as an irradiance volume
 (ambient cubes) in place of the sky's environment map. Bevy took a view's

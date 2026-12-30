@@ -194,7 +194,9 @@ pub(crate) fn load_shapes(root: &std::path::Path) -> Vec<Arc<ShapeGrid>> {
 #[derive(Resource, Default)]
 struct ProbeField {
     sectors: HashMap<u32, Arc<Vec<Probe>>>,
+    /// The sector they were loaded about, and those being read for another.
     centre: Option<SectorCoord>,
+    loading: Option<(SectorCoord, Task<Vec<(u32, Arc<Vec<Probe>>)>>)>,
     /// Bumped as sectors come and go.
     loaded: u32,
     /// The large interior volumes' shapes (loaded with the first sectors).
@@ -238,41 +240,75 @@ fn enabled() -> bool {
 }
 
 /// Loads the probes of the sectors about the camera, letting go of those
-/// further off.
+/// further off. Read off the main thread (a row of sectors, one file each,
+/// held a frame up for 250 ms), the old ones kept until the new are there;
+/// at once where none are near, as on arriving somewhere.
 fn stream_probes(info: Option<Res<crate::data::CacheInfo>>, cams: Query<&GlobalTransform, With<PlayerCamera>>, mut field: ResMut<ProbeField>) {
     let (Some(info), Ok(cam)) = (info, cams.single()) else { return };
     if !enabled() {
         return;
+    }
+    if field.loading.is_some() {
+        let Some((centre, mut task)) = field.loading.take() else { return };
+        match block_on(future::poll_once(&mut task)) {
+            Some(read) => field.arrived(centre, read),
+            None => {
+                field.loading = Some((centre, task));
+                return;
+            }
+        }
     }
     let p = crate::data::to_dunia(cam.translation());
     let centre = SectorCoord::containing(p[0], p[1]);
     if field.centre == Some(centre) {
         return;
     }
-    field.centre = Some(centre);
     if field.shapes.is_none() {
         let shapes = if crate::interiors::enabled() { load_shapes(&info.root) } else { Vec::new() };
         info!("light probes: {} large interior volumes by their shape", shapes.len());
         field.shapes = Some(shapes);
     }
-    let near = |s: SectorCoord| (s.x - centre.x).abs() <= FAR_LOAD && (s.y - centre.y).abs() <= FAR_LOAD;
-    let before = field.sectors.len();
-    field.sectors.retain(|id, _| near(SectorCoord::from_id(*id)));
-    let mut changed = before != field.sectors.len();
-    for dy in -FAR_LOAD..=FAR_LOAD {
-        for dx in -FAR_LOAD..=FAR_LOAD {
-            let s = SectorCoord::new(centre.x + dx, centre.y + dy);
-            if !s.valid() || field.sectors.contains_key(&s.id()) {
-                continue;
-            }
-            let path = info.root.join(fc3_formats::light_probes::cache_rel(s.id()));
-            let probes = std::fs::read(&path).ok().and_then(|b| fc3_formats::light_probes::from_bytes(&b)).unwrap_or_default();
-            field.sectors.insert(s.id(), Arc::new(probes));
-            changed = true;
-        }
+    let missing: Vec<u32> = (-FAR_LOAD..=FAR_LOAD)
+        .flat_map(|dy| (-FAR_LOAD..=FAR_LOAD).map(move |dx| SectorCoord::new(centre.x + dx, centre.y + dy)))
+        .filter(|s| s.valid() && !field.sectors.contains_key(&s.id()))
+        .map(|s| s.id())
+        .collect();
+    let root = info.root.clone();
+    let read = move || -> Vec<(u32, Arc<Vec<Probe>>)> {
+        let start = std::time::Instant::now();
+        let read: Vec<_> = missing
+            .into_iter()
+            .map(|id| {
+                let path = root.join(fc3_formats::light_probes::cache_rel(id));
+                (id, Arc::new(std::fs::read(&path).ok().and_then(|b| fc3_formats::light_probes::from_bytes(&b)).unwrap_or_default()))
+            })
+            .collect();
+        debug!("light probes: {} sectors read in {:.1} ms", read.len(), start.elapsed().as_secs_f32() * 1000.0);
+        read
+    };
+    if field.sectors.keys().any(|id| in_reach(SectorCoord::from_id(*id), centre)) {
+        field.loading = Some((centre, AsyncComputeTaskPool::get().spawn(async move { read() })));
+    } else {
+        field.arrived(centre, read());
     }
-    if changed {
-        field.loaded += 1;
+}
+
+/// Whether a sector's probes are kept with the camera in `centre`.
+fn in_reach(s: SectorCoord, centre: SectorCoord) -> bool {
+    (s.x - centre.x).abs() <= FAR_LOAD && (s.y - centre.y).abs() <= FAR_LOAD
+}
+
+impl ProbeField {
+    /// The sectors read for a place take those out of its reach's.
+    fn arrived(&mut self, centre: SectorCoord, read: Vec<(u32, Arc<Vec<Probe>>)>) {
+        let before = self.sectors.len();
+        self.sectors.retain(|id, _| in_reach(SectorCoord::from_id(*id), centre));
+        let changed = before != self.sectors.len() || !read.is_empty();
+        self.sectors.extend(read);
+        self.centre = Some(centre);
+        if changed {
+            self.loaded += 1;
+        }
     }
 }
 
@@ -688,6 +724,21 @@ fn place(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The sectors read for a new place come in as those out of its reach go,
+    /// in one change; nothing to read or drop changes nothing.
+    #[test]
+    fn a_row_of_sectors_comes_in_as_another_goes() {
+        let probes = |x: i32| (SectorCoord::new(x, 20).id(), Arc::new(Vec::new()));
+        let mut field = ProbeField::default();
+        field.arrived(SectorCoord::new(20, 20), (14..=26).map(probes).collect());
+        assert_eq!((field.sectors.len(), field.loaded), (13, 1));
+        field.arrived(SectorCoord::new(21, 20), vec![probes(27)]);
+        assert_eq!((field.sectors.len(), field.loaded, field.centre), (13, 2, Some(SectorCoord::new(21, 20))));
+        assert!(!field.sectors.contains_key(&probes(14).0) && field.sectors.contains_key(&probes(27).0));
+        field.arrived(SectorCoord::new(21, 20), Vec::new());
+        assert_eq!(field.loaded, 2);
+    }
 
     /// Under open sky with nothing bounced, a voxel's sides take the sky's
     /// light from above; a probe seeing no sky leaves them only the bounce.
