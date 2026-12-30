@@ -8069,6 +8069,11 @@ fn autopilot_loot(
             let chest = nt.translation + Vec3::Y * 0.3 - (at.translation + Vec3::Y * (player.eye - crate::player::HALF_HEIGHT));
             player.yaw = (-chest.x).atan2(-chest.z);
             player.pitch = chest.y.atan2(Vec2::new(chest.x, chest.z).length().max(0.3));
+            // (Let go for as long as he is at it: called back after 5 s, a
+            // pirate of JAS_100's not yet dead was gone after again for good.)
+            if leashed(at.translation) {
+                host.leash_let_go = Some(now);
+            }
             if now >= *next_press && !player.spawning {
                 *next_press = now + 0.35;
                 use crate::controls::Action;

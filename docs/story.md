@@ -3940,7 +3940,12 @@ steep crease at (-1987, -2456), can wedge the capsule; the route keeps to x
   gone back to their posts: with no fight on the companion step pulled the
   player back to Dennis every frame the machete step set him by a pirate,
   for half an hour. It now leaves him be for 5 s after each such step
-  (`LEASH_LET_GO_FOR`), fight or not; JAS_100 completed.
+  (`LEASH_LET_GO_FOR`), fight or not; JAS_100 completed. In the eighth line
+  one pirate, back at his post, outlived those 5 s each time, and the player
+  was called back and sent again 183 times. The leash is now let go for as
+  long as he is at it with the machete. (Why that pirate lived isn't known:
+  replayed with the guns emptied, the machete's blows landed on him, and the
+  outpost was taken in three minutes without the loop coming up.)
 * **A use fails at once.** With the reload forgetting the steps before,
   JAS_060's B40 failed and reloaded every 12 s: the autopilot used Amanaki
   as the map was to be opened, which set the player in the block's failing
