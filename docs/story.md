@@ -1616,6 +1616,13 @@ machete), DEN_040 ended again and again (a checkpoint refused to a dead
 player), JAS_160 B30 failed 14 times over (a gun gone for), HOY_010's Sam gone
 off on an errand. One thing isn't explained: over an hour into a session
 HOY_020 fell to frames of 10 to 30 s (`docs/physics.md`, "A body gone wild").
+A ninth, from a new game (2026-12-30 to 31), reached them as well, with no crash
+and no lost graphics device, begun again from its last checkpoint four times for
+newer builds. HOY_020 took a minute and a half with no freeze. One stall isn't
+explained: WIL_050 B30's boat stopped after the first point of its path and lay
+there 78 minutes, on a machine short of disk and processor; from the block's
+checkpoint it went the whole way, twice. A vehicle held on its path now logs why
+(`FollowPath::held`).
 The fixes along the way are under each mission's heading. What the runs
 still stand in for: the autopilot sets the player down where a player would
 walk, and skips scenes; manual play of whole missions isn't recorded here.

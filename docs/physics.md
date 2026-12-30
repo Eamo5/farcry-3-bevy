@@ -144,8 +144,9 @@ second of processor time in six), and some are passing transforms down. One had
 1.52 s of a 1.80 s physics stage in that, and 1.22 s more in Bevy's own pass,
 with 12.5 s of processor time used. Bevy's workers there try a lock over and
 over without giving up their processor (`propagation_worker`), so when the one
-with the work is set aside by a busy system the rest spin, which would explain
-it but isn't proven. Tried and taken out: having them yield after 64 tries and
+with the work is set aside by a busy system the rest spin. Another freeze bears
+that out: 6.60 s of a 6.69 s stage in transforms, and 53 s of processor time
+used, eight cores' worth, with 82 contacts and nothing else to do. Tried and taken out: having them yield after 64 tries and
 sleep 50 us after 256. Transforms took longer in each of three pairs of runs
 (1.3-2.1 ms a frame before, 2.5-3.3 after) and long freezes were no fewer.
 Spinning longer and only yielding, with no sleep, hasn't been tried.
