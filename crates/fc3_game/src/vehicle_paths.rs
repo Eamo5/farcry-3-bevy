@@ -31,6 +31,8 @@ struct FollowPath {
     backing: f32,
     /// Seconds to the next progress report (debug).
     report: f32,
+    /// Seconds since it last reached a point.
+    still: f32,
 }
 
 impl StoryVehiclePaths {
@@ -79,6 +81,7 @@ impl StoryVehiclePaths {
                         stuck: 0.0,
                         backing: 0.0,
                         report: 0.0,
+                        still: 0.0,
                     },
                 );
             }
@@ -110,6 +113,7 @@ impl StoryVehiclePaths {
                 stuck: 0.0,
                 backing: 0.0,
                 report: 0.0,
+                still: 0.0,
             },
         );
     }
@@ -269,6 +273,17 @@ impl FollowPath {
         self.points[i]
     }
 
+    /// Another moment with no point reached: 30 s on, and each minute after,
+    /// the log says what holds it.
+    fn held(&mut self, dt: f32, id: u64, at: Vec3, why: impl FnOnce() -> String) {
+        let told = |t: f32| ((t + 30.0) / 60.0).floor();
+        let before = self.still;
+        self.still += dt;
+        if !self.arrived && told(self.still) > told(before) {
+            warn!("vehicle path {id}: {:.0} s without reaching node {}, at {at:.1?}: {}", self.still, self.next, why());
+        }
+    }
+
     /// `boat`: steer a boat for a point on along the line, damped by how
     /// fast it is already turning (`yaw_rate`, rad/s, left positive); other
     /// vehicles steer for the node.
@@ -313,13 +328,28 @@ pub(crate) fn drive_paths(
         let id = vehicle.story_id();
         let Some(path) = paths.paths.get_mut(&id) else { continue };
         if health.is_some_and(|h| h.dead) { vehicle.control(0.0, 0.0, true); interrupted.push(id); continue; }
-        if *body != RigidBody::Dynamic || cinema.owns_entity(id) { continue; }
-        let Some(driver) = vehicle.driver() else { vehicle.control(0.0, 0.0, true); continue };
+        let (dt, at) = (time.delta_secs(), pose.translation);
+        if *body != RigidBody::Dynamic || cinema.owns_entity(id) {
+            path.held(dt, id, at, || format!("its body is {body:?}, or a scene has it"));
+            continue;
+        }
+        let Some(driver) = vehicle.driver() else {
+            vehicle.control(0.0, 0.0, true);
+            path.held(dt, id, at, || "no driver".into());
+            continue;
+        };
         // (Not while one of its own still gets in.)
-        if entering.iter().any(|g| g.vehicle == entity) { vehicle.control(0.0, 0.0, true); continue; }
+        if entering.iter().any(|g| g.vehicle == entity) {
+            vehicle.control(0.0, 0.0, true);
+            path.held(dt, id, at, || "someone still getting in".into());
+            continue;
+        }
         if driver == fc3_story::PLAYER && path.interruptible { interrupted.push(id); continue; }
         let previous = path.next;
         path.advance(pose.translation, pose.rotation * Vec3::NEG_Z);
+        if previous != path.next {
+            path.still = 0.0;
+        }
         if previous != path.next { info!("vehicle path {id}: reached node {previous}, next {} at {:?}", path.next, pose.translation); }
         let boat = vehicle.kind() == crate::vehicles::Kind::Boat;
         let (mut throttle, mut steer, mut brake) = path.controls(pose, velocity.0, spin.0.y, boat);
@@ -398,6 +428,7 @@ pub(crate) fn drive_paths(
         }
         (throttle, steer, brake) = path.recover(time.delta_secs(), velocity.0.length(), (throttle, steer, brake));
         vehicle.control(throttle, steer, brake);
+        path.held(dt, id, at, || format!("driven by {driver} at {:.1} m/s, throttle {throttle:.2}, steering {steer:.2}, braking {brake}", velocity.0.length()));
     }
     for id in interrupted { paths.paths.remove(&id); }
 }
@@ -421,6 +452,7 @@ mod tests {
             stuck: 0.0,
             backing: 0.0,
             report: 0.0,
+            still: 0.0,
         }
     }
 
