@@ -349,7 +349,14 @@ impl Args {
     }
 }
 
+/// Files read at once. (Bevy's reads each take a thread of `blocking`'s, up
+/// to 500 of them: a burst of loading set hundreds on the disk together.)
+const READERS: &str = "32";
+
 fn main() {
+    if std::env::var_os("BLOCKING_MAX_THREADS").is_none() {
+        std::env::set_var("BLOCKING_MAX_THREADS", READERS);
+    }
     let args = Args::parse();
     crash::install_hook(args.screenshot.is_some());
     let root = fc3_formats::cache::default_cache_root();

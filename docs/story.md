@@ -1622,7 +1622,10 @@ newer builds. HOY_020 took a minute and a half with no freeze. One stall isn't
 explained: WIL_050 B30's boat stopped after the first point of its path and lay
 there 78 minutes, on a machine short of disk and processor; from the block's
 checkpoint it went the whole way, twice. A vehicle held on its path now logs why
-(`FollowPath::held`).
+(`FollowPath::held`). After the credits the autopilot used Amanaki's shopkeeper
+on its way by and the shop stayed open for two hours; a shop left open is closed
+after 20 s now, as a pause menu is (`menu::autopilot_unpause`; built, not yet seen
+to happen). The last two side missions were then done from the checkpoint before.
 The fixes along the way are under each mission's heading. What the runs
 still stand in for: the autopilot sets the player down where a player would
 walk, and skips scenes; manual play of whole missions isn't recorded here.
