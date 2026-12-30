@@ -559,6 +559,14 @@ impl<T: RenderTarget + 'static> RenderBackend for WgpuRenderBackend<T> {
             return;
         };
 
+        // (fc3 patch: with so many caches some are submitted from here below,
+        // which mustn't come before the last frame's.)
+        if cache_entries.len() > ActiveFrame::MAX_DRAWS_PER_FLUSH as usize {
+            if let Some(handover) = self.target.handover() {
+                handover.flush(&self.descriptors.queue);
+            }
+        }
+
         for entry in cache_entries {
             let texture = as_texture(&entry.handle);
             let surface = Surface::new(
@@ -667,7 +675,7 @@ impl<T: RenderTarget + 'static> RenderBackend for WgpuRenderBackend<T> {
         self.active_frame.staging_belt.finish();
 
         self.active_frame
-            .submit_for_target(&self.descriptors, &self.target, frame_output);
+            .finish_for_target(&self.descriptors, &self.target, frame_output);
         self.offscreen_texture_pool = TexturePool::new();
         self.profiler
             .end_frame()
@@ -1312,6 +1320,29 @@ impl ActiveFrame {
         );
         self.staging_belt.recall();
         index
+    }
+
+    /// fc3 patch: a frame's commands given to its target's `Handover`, or
+    /// submitted here if it has none.
+    pub fn finish_for_target<T: RenderTarget>(
+        &mut self,
+        descriptors: &Descriptors,
+        target: &T,
+        frame: T::Frame,
+    ) {
+        let Some(handover) = target.handover() else {
+            self.submit_for_target(descriptors, target, frame);
+            return;
+        };
+        self.draws_since_flush = 0;
+        self.staging_belt.finish();
+        let next = Self::new(descriptors);
+        let done = std::mem::replace(&mut self.command_encoder, next.command_encoder);
+        let belt = std::mem::replace(
+            &mut self.staging_belt,
+            handover.belt().unwrap_or(next.staging_belt),
+        );
+        handover.give(&descriptors.queue, done.finish(), belt);
     }
 
     pub fn submit_direct(&mut self, descriptors: &Descriptors) -> SubmissionIndex {

@@ -76,6 +76,12 @@ texture presents itself, and Pixel Bender inputs wrap a texture in
 `RawTexture` for the textures of Ruffle's wgpu, not this one. naga is built
 with `wgsl-out`, as Ruffle's workspace does.
 
+Also there, marked `fc3 patch`: a `RenderTarget` may have a `Handover`
+(`src/target.rs`), and then a frame's commands go into it for another thread to
+submit, not to the queue (`ActiveFrame::finish_for_target`). The staging belt
+they copy from goes with them, and is used again once `submitted` is called.
+More than four frames left waiting are submitted from here, in order.
+
 `ruffle/core` is `ruffle_core` itself (same revision and licence), patched
 in for the git one so that images inline in text (`<img src="...">` naming
 an exported symbol, as the game's strings use for their icons) are laid out

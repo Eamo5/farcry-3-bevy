@@ -159,6 +159,14 @@ is drawn some 3 times a second rather than 30. `FC3_UI_CHECK` draws every time
 all the same and warns when what is drawn differs with no change told of (none
 in 25,500 drawings over two missions, reloads and fights among them), and logs
 what changed most.
+On the move, and in a fight, nearly every frame does change something (the
+radar's marker, the stealth indicators), so a drawing has to be cheap too.
+Timed in HOY_020's camp, building one took 0.06 ms, recording it 0.15, and
+submitting it 2.9, most likely waiting while the render thread used the queue.
+The interface's commands now go to the render world (`fc3_ui::Handover`,
+`Drawings`), which submits them with its own at the start of its next frame: a
+drawing went from 3.7-3.9 ms of the main thread to 0.95. The blood's player
+still submits for itself.
 `FC3_UI_RENDER_ALWAYS` draws them every frame. `FC3_UI_PROFILE` logs where
 the interface's time goes every five seconds, in ms a frame: the movies'
 frames, drawing them, and each kind of call the game makes into them. In

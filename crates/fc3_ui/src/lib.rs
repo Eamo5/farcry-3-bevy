@@ -68,11 +68,14 @@ pub fn shared_descriptors(instance: wgpu::Instance, adapter: wgpu::Adapter, devi
 /// through a plain RGBA view of it, so what Ruffle writes (sRGB already) is
 /// read back as sRGB. The texture's size is the target's: for a new size
 /// the game puts a new texture in the shared slot, then resizes the player.
+pub use ruffle_render_wgpu::target::Handover;
+
 #[derive(Debug)]
 pub struct SharedTarget {
     texture: Arc<std::sync::Mutex<wgpu::Texture>>,
     width: u32,
     height: u32,
+    handover: Option<Arc<Handover>>,
 }
 
 #[derive(Debug)]
@@ -92,14 +95,18 @@ impl SharedTarget {
     /// The view Ruffle draws through.
     pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
-    pub fn new(texture: Arc<std::sync::Mutex<wgpu::Texture>>) -> Self {
+    pub fn new(texture: Arc<std::sync::Mutex<wgpu::Texture>>, handover: Option<Arc<Handover>>) -> Self {
         let (width, height) = texture.lock().map_or((1, 1), |t| (t.width(), t.height()));
-        Self { texture, width, height }
+        Self { texture, width, height, handover }
     }
 }
 
 impl RenderTarget for SharedTarget {
     type Frame = SharedFrame;
+
+    fn handover(&self) -> Option<&Handover> {
+        self.handover.as_deref()
+    }
 
     fn resize(&mut self, _device: &wgpu::Device, width: u32, height: u32) {
         self.width = width;
@@ -134,9 +141,14 @@ impl RenderTarget for SharedTarget {
     }
 }
 
-/// A renderer drawing into a texture made elsewhere (see [`SharedTarget`]).
-pub fn shared_renderer(descriptors: Arc<Descriptors>, texture: Arc<std::sync::Mutex<wgpu::Texture>>) -> Result<WgpuRenderBackend<SharedTarget>> {
-    WgpuRenderBackend::new(descriptors, SharedTarget::new(texture)).map_err(|e| anyhow!(e.to_string()))
+/// A renderer drawing into a texture made elsewhere (see [`SharedTarget`]),
+/// its frames submitted by whoever takes them from `handover`, or by itself.
+pub fn shared_renderer(
+    descriptors: Arc<Descriptors>,
+    texture: Arc<std::sync::Mutex<wgpu::Texture>>,
+    handover: Option<Arc<Handover>>,
+) -> Result<WgpuRenderBackend<SharedTarget>> {
+    WgpuRenderBackend::new(descriptors, SharedTarget::new(texture, handover)).map_err(|e| anyhow!(e.to_string()))
 }
 
 /// A renderer drawing off screen at a size, on a GPU of our own.

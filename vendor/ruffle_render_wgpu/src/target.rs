@@ -12,9 +12,82 @@ pub trait RenderTargetFrame: Debug {
     fn view(&self) -> &wgpu::TextureView;
 }
 
+/// fc3 patch: frames' commands on their way to whoever submits them with its
+/// own (the queue is held while another thread submits, and waiting for it
+/// was nearly all a drawing cost), each with the belt it copies from, which
+/// can be written again only once they are submitted.
+#[derive(Debug, Default)]
+pub struct Handover(std::sync::Mutex<Handed>);
+
+#[derive(Debug, Default)]
+struct Handed {
+    waiting: Vec<(wgpu::CommandBuffer, wgpu::util::StagingBelt)>,
+    taken: Vec<wgpu::util::StagingBelt>,
+    free: Vec<wgpu::util::StagingBelt>,
+}
+
+impl Handover {
+    /// Frames left waiting before they are submitted from here.
+    const MOST_WAITING: usize = 4;
+
+    fn handed(&self) -> std::sync::MutexGuard<'_, Handed> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The commands waiting, in order, to submit; then call `submitted`.
+    pub fn take(&self) -> Vec<wgpu::CommandBuffer> {
+        let handed = &mut *self.handed();
+        let (commands, belts): (Vec<_>, Vec<_>) = handed.waiting.drain(..).unzip();
+        handed.taken.extend(belts);
+        commands
+    }
+
+    /// Those taken are submitted: their belts are free again.
+    pub fn submitted(&self) {
+        let handed = &mut *self.handed();
+        for mut belt in handed.taken.drain(..) {
+            belt.recall();
+            handed.free.push(belt);
+        }
+    }
+
+    pub(crate) fn belt(&self) -> Option<wgpu::util::StagingBelt> {
+        self.handed().free.pop()
+    }
+
+    pub(crate) fn give(&self, queue: &wgpu::Queue, commands: wgpu::CommandBuffer, belt: wgpu::util::StagingBelt) {
+        let many = {
+            let handed = &mut *self.handed();
+            handed.waiting.push((commands, belt));
+            handed.waiting.len() > Self::MOST_WAITING
+        };
+        if many {
+            self.flush(queue);
+        }
+    }
+
+    /// Submits those waiting here and now.
+    pub(crate) fn flush(&self, queue: &wgpu::Queue) {
+        let handed = &mut *self.handed();
+        if handed.waiting.is_empty() {
+            return;
+        }
+        let (commands, belts): (Vec<_>, Vec<_>) = handed.waiting.drain(..).unzip();
+        queue.submit(commands);
+        for mut belt in belts {
+            belt.recall();
+            handed.free.push(belt);
+        }
+    }
+}
+
 pub trait RenderTarget: Debug + 'static {
     type Frame: RenderTargetFrame;
 
+    /// fc3 patch: where its frames' commands go to be submitted elsewhere.
+    fn handover(&self) -> Option<&Handover> {
+        None
+    }
     fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32);
 
     fn format(&self) -> wgpu::TextureFormat;

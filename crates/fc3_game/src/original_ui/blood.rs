@@ -175,7 +175,7 @@ fn drive_blood(
         };
         let size = (texture.width(), texture.height());
         let descriptors = fc3_ui::shared_descriptors(instance.0.clone(), (**adapter.0).clone(), device.wgpu_device().clone(), (**queue.0).clone());
-        let host = fc3_ui::shared_renderer(descriptors, Arc::new(Mutex::new(texture))).and_then(|r| fc3_ui::Host::new(r, &info.root, size));
+        let host = fc3_ui::shared_renderer(descriptors, Arc::new(Mutex::new(texture)), None).and_then(|r| fc3_ui::Host::new(r, &info.root, size));
         *layer = match host {
             Ok(mut host) => {
                 host.answer("IsHighDefinition", "0");

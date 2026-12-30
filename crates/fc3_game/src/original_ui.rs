@@ -25,6 +25,7 @@ use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::{AsBindGroup, TextureFormat, TextureUsages, TextureViewDescriptor};
 use bevy::render::renderer::{RenderAdapter, RenderDevice, RenderInstance, RenderQueue};
 use bevy::render::texture::GpuImage;
+use bevy::render::renderer::{PendingCommandBuffers, RenderGraph, RenderGraphSystems};
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::shader::ShaderRef;
 use bevy::ui_render::prelude::{MaterialNode, UiMaterial, UiMaterialPlugin};
@@ -81,9 +82,13 @@ impl Plugin for OriginalUiPlugin {
                     .after(crate::hud::HudSet)
                     .run_if(resource_exists::<Canvas>),
             );
+        let drawings = Arc::new(fc3_ui::Handover::default());
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, hand_back_texture.in_set(RenderSystems::PrepareResources));
+            render.insert_resource(Drawings(drawings.clone()));
+            render.add_systems(RenderGraph, (take_drawings.in_set(RenderGraphSystems::Begin), drawings_sent.in_set(RenderGraphSystems::Finish)));
         }
+        app.insert_resource(Drawings(drawings));
         blood::build(app);
     }
 
@@ -98,6 +103,19 @@ impl Plugin for OriginalUiPlugin {
 
 #[derive(Resource)]
 struct GpuInstance(wgpu::Instance);
+
+/// The interface's drawings on their way to the render world, which submits
+/// them with its own: from the main thread each waited 3 ms for the queue.
+#[derive(Resource)]
+struct Drawings(Arc<fc3_ui::Handover>);
+
+fn take_drawings(drawings: Res<Drawings>, mut pending: ResMut<PendingCommandBuffers>) {
+    pending.push(drawings.0.take());
+}
+
+fn drawings_sent(drawings: Res<Drawings>) {
+    drawings.0.submitted();
+}
 
 /// Shows the canvas (`original_ui.wgsl`).
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
@@ -244,7 +262,7 @@ fn run_interface(
     (canvas, mut target): (Res<Canvas>, ResMut<CanvasTarget>),
     time: Res<Time<Real>>,
     info: Res<crate::data::CacheInfo>,
-    instance: Option<Res<GpuInstance>>,
+    (instance, drawings): (Option<Res<GpuInstance>>, Res<Drawings>),
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
     adapter: Res<RenderAdapter>,
@@ -264,7 +282,7 @@ fn run_interface(
         let shared = Arc::new(Mutex::new(texture));
         target.shared = Some(shared.clone());
         target.size = UVec2::new(size.0, size.1);
-        let host = fc3_ui::shared_renderer(descriptors, shared).and_then(|r| fc3_ui::Host::new(r, &info.root, size));
+        let host = fc3_ui::shared_renderer(descriptors, shared, Some(drawings.0.clone())).and_then(|r| fc3_ui::Host::new(r, &info.root, size));
         *state = match host {
             Ok(mut host) => {
                 start_hud(&mut host, size);
