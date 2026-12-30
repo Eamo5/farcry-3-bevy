@@ -1471,7 +1471,7 @@ pub fn guard_spot_kind(name: &str) -> Option<&'static str> {
 pub const WORLD_FX_REL: &str = "world/effects.txt";
 /// The first line of a [`WORLD_FX_REL`] in this form (older lists lack the
 /// rotation and name, and are written again).
-pub const WORLD_FX_HEADER: &str = "# fc3-world-fx 6";
+pub const WORLD_FX_HEADER: &str = "# fc3-world-fx 7";
 
 /// What a placed effect is, by its library name, for the ones the game plays:
 /// a waterfall's spray where it lands or its mist, low drifting mist,
@@ -1502,7 +1502,7 @@ pub fn world_fx_kind(name: &str) -> Option<&'static str> {
     if n.contains("clear_waterfall") || n.contains(".rapids.") {
         return Some(if n.contains("mist") || n.contains("fume") { "falls_mist" } else { "falls_spray" });
     }
-    if n.contains("weather_fx.fc3_area_myst") || n.contains("area_mist") {
+    if n.contains("weather_fx.fc3_area_myst") || n.contains("area_mist") || n.ends_with("terrain.area_myst") {
         return Some("mist");
     }
     if n.contains("_flies") && (n.contains("lightglow") || n.contains("lightspot") || n.contains("lightflares")) {
@@ -2309,6 +2309,7 @@ mod tests {
         assert_eq!(world_fx_kind("fc3_environment.lightseffects.lightfx_streetlight_glowingpart"), None);
         assert_eq!(world_fx_kind("fc3_environment.lightseffects.lightfx_lantern"), None);
         assert_eq!(world_fx_kind("fc3_environment.weather_fx.fc3_area_myst_interior"), Some("room_mist"));
+        assert_eq!(world_fx_kind("fc3_environment_amanaki.terrain.area_myst"), Some("mist"));
     }
 
     /// The rifle-armed deaths and hits, and a seated one's deaths; not the

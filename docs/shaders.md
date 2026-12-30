@@ -318,7 +318,8 @@ Placed particle effects (6,722 entities) name their effect in component `53D5391
 them, written to `world/effects.txt`:
 
 - waterfall and rapids spray, or mist for the `mist` and `fume` names (1,774);
-- the `fc3_area_myst` and `area_mist` mist patches (1,512);
+- the `fc3_area_myst` and `area_mist` mist patches, and Amanaki's
+  (`terrain.area_myst`, 68);
 - glowing flies (875);
 - candles (170) and torches (90);
 - the world's ambient life (`ambient`, 1,043): flies buzzing over refuse and
@@ -359,7 +360,7 @@ soft black patch 10 m in radius, one at a time, that fades in from 25 to 40 m
 off and out from 200 to 250 m: seen from outside, a hollow looks deeper; inside
 it there is none. The faint haze in rooms and caves (`fc3_area_myst_interior`,
 59, kind `room_mist`), a patch 4.5 m in radius at a third opacity that is gone
-30 m off, plays within 35 m. The list's header is at version 6 with them, so an
+30 m off, plays within 35 m. The list's header is at version 7 with them, so an
 older list is written again.
 Left out: quest and cinematic effects, lamp glows (the lamps draw their own:
 the lanterns' `lightfx_lantern`, the street lights' glowing parts), interiors,
