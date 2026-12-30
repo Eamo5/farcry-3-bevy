@@ -7907,6 +7907,8 @@ fn autopilot_loot(
             let delta = gt.translation() - (at.translation - Vec3::Y * crate::player::HALF_HEIGHT);
             if Vec2::new(delta.x, delta.z).length() > 1.0 || delta.y.abs() > 1.5 {
                 teleport(&mut at, &mut player, to_dunia(gt.translation()), 0.0);
+                // (JAS_160 B30 failed at once for it, 14 reloads running.)
+                host.last_fetch = Some(now);
                 host.reset_quiet();
                 return;
             }

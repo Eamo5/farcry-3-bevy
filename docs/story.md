@@ -5241,7 +5241,9 @@ there checkpoint after checkpoint for an hour:
   Once it was the step for rounds, to a dropped gun: a failure within 0.15 s of
   that (`FETCH_AT_ONCE`), nothing else to blame, keeps the autopilot where it
   is, dry or not, under the objective (`ROUNDS_EVENT`), until the story has
-  been quiet for a minute. (At 0.5 s, and for good, it was learned wrongly in
+  been quiet for a minute. A gun picked up for want of rounds counts as such a
+  trip too: JAS_160 B30, begun unarmed, failed at once for one, 14 reloads
+  running in the eighth line; now it fails once and is done in 90 s. (At 0.5 s, and for good, it was learned wrongly in
   JAS_200, whose time ran out just after a body was searched: "Find an RPG"
   then stood still for nineteen minutes.) From B20's checkpoint with nothing
   learned the block completed in two minutes.
