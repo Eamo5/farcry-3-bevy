@@ -382,6 +382,9 @@ struct Hitch {
     /// Avian's own timings, summed over this frame's steps (ms): broad
     /// phase, narrow phase, solver, collider trees.
     avian: [f32; 4],
+    /// The physics stage's parts (ms, `PART_NAMES`), and when each began.
+    parts: [f32; 4],
+    begun: [Option<std::time::Instant>; 4],
 }
 
 const STRETCHES: usize = 8;
@@ -404,8 +407,24 @@ fn end_stretch(h: &mut Hitch, next: usize) {
     h.mark = Some((now, next));
 }
 
+/// The physics stage's parts Avian has no timings of (`Hitch::parts`).
+const PART_NAMES: [&str; 4] = ["preparing", "of it transforms", "stepping", "writing back"];
+
+fn part_begins(i: usize) -> impl FnMut(ResMut<Hitch>) {
+    move |mut h: ResMut<Hitch>| h.begun[i] = Some(std::time::Instant::now())
+}
+
+fn part_ends(i: usize) -> impl FnMut(ResMut<Hitch>) {
+    move |mut h: ResMut<Hitch>| {
+        if let Some(t) = h.begun[i].take() {
+            h.parts[i] += t.elapsed().as_secs_f32() * 1000.0;
+        }
+    }
+}
+
 /// (Always on: a freeze tells its stretches too.)
 fn add_stretches(app: &mut App) {
+    use avian3d::physics_transform::PhysicsTransformSystems;
     use avian3d::schedule::PhysicsSystems;
     use bevy::camera::visibility::VisibilitySystems;
     use bevy::transform::TransformSystems;
@@ -414,6 +433,7 @@ fn add_stretches(app: &mut App) {
             h.spent = [0.0; STRETCHES];
             h.steps = 0;
             h.avian = [0.0; 4];
+            h.parts = [0.0; 4];
             h.mark = Some((std::time::Instant::now(), 0));
         })
         .add_systems(FixedFirst, (stretch(1), |mut h: ResMut<Hitch>| h.steps += 1).chain())
@@ -447,6 +467,19 @@ fn add_stretches(app: &mut App) {
             },
         )
         .add_systems(FixedPostUpdate, (stretch(2).before(PhysicsSystems::First), stretch(3).after(PhysicsSystems::Last)))
+        .add_systems(
+            FixedPostUpdate,
+            (
+                part_begins(0).after(PhysicsSystems::First).before(PhysicsSystems::Prepare),
+                part_ends(0).after(PhysicsSystems::Prepare).before(PhysicsSystems::StepSimulation),
+                part_begins(1).in_set(PhysicsSystems::Prepare).before(PhysicsTransformSystems::Propagate),
+                part_ends(1).in_set(PhysicsSystems::Prepare).after(PhysicsTransformSystems::Propagate).before(PhysicsTransformSystems::TransformToPosition),
+                part_begins(2).after(PhysicsSystems::Prepare).before(PhysicsSystems::StepSimulation),
+                part_ends(2).after(PhysicsSystems::StepSimulation).before(PhysicsSystems::Writeback),
+                part_begins(3).after(PhysicsSystems::StepSimulation).before(PhysicsSystems::Writeback),
+                part_ends(3).after(PhysicsSystems::Writeback).before(PhysicsSystems::Last),
+            ),
+        )
         .add_systems(Update, stretch(4).before(tour))
         .add_systems(
             PostUpdate,
@@ -540,11 +573,13 @@ fn end_frame_work(
     let stages = if worked >= FREEZE {
         let parts: Vec<String> = STRETCH_NAMES.iter().zip(hitch.spent).filter(|(_, t)| *t >= 50.0).map(|(n, t)| format!("{n} {:.2}", t / 1000.0)).collect();
         let [broad, narrow, solver, trees] = hitch.avian.map(|t| t / 1000.0);
+        let physics: Vec<String> = PART_NAMES.iter().zip(hitch.parts).map(|(n, t)| format!("{n} {:.2}", t / 1000.0)).collect();
         let used = process_time().zip(work.used).map_or(-1.0, |(now, then)| (now - then) as f32);
         format!(
-            "{} s; {} physics steps (broad {broad:.2}, narrow {narrow:.2}, solver {solver:.2}, trees {trees:.2}), {} contacts; the program used {used:.2} s of processor time",
+            "{} s; {} physics steps ({}; broad {broad:.2}, narrow {narrow:.2}, solver {solver:.2}, trees {trees:.2}), {} contacts; the program used {used:.2} s of processor time",
             parts.join(", "),
             hitch.steps,
+            physics.join(", "),
             contacts.map_or(0, |c| c.active_pairs().len()),
         )
     } else {
