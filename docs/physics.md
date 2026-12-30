@@ -139,6 +139,17 @@ line: what each stretch of the frame took, Avian's own timings, the contacts,
 and the processor time the whole program used (next to none, and it was held
 up rather than at work).
 
+What it has shown so far: some are the machine's (the program used half a
+second of processor time in six), and some are passing transforms down. One had
+1.52 s of a 1.80 s physics stage in that, and 1.22 s more in Bevy's own pass,
+with 12.5 s of processor time used. Bevy's workers there try a lock over and
+over without giving up their processor (`propagation_worker`), so when the one
+with the work is set aside by a busy system the rest spin, which would explain
+it but isn't proven. Tried and taken out: having them yield after 64 tries and
+sleep 50 us after 256. Transforms took longer in each of three pairs of runs
+(1.3-2.1 ms a frame before, 2.5-3.3 after) and long freezes were no fewer.
+Spinning longer and only yielding, with no sleep, hasn't been tried.
+
 ## Bodies and transforms
 
 Avian copies every body's transform to its position before each step, moved or
