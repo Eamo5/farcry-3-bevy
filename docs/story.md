@@ -1609,6 +1609,13 @@ checkpoints on newer builds, once from the checkpoint before a spoilt one set
 aside by hand; its stalls (BAM_040's wedged fall, CIT_020's tower left again,
 a pause menu opened from outside, JAS_200's checkpoint taken on a failure)
 are fixed.
+An eighth, from a new game (2026-12-30), reached the end credits too, with no
+crash and no lost graphics device, begun again from its last checkpoint four
+times for newer builds. Its stalls are fixed: JAS_100's last pirate (the
+machete), DEN_040 ended again and again (a checkpoint refused to a dead
+player), JAS_160 B30 failed 14 times over (a gun gone for), HOY_010's Sam gone
+off on an errand. One thing isn't explained: over an hour into a session
+HOY_020 fell to frames of 10 to 30 s (`docs/physics.md`, "A body gone wild").
 The fixes along the way are under each mission's heading. What the runs
 still stand in for: the autopilot sets the player down where a player would
 walk, and skips scenes; manual play of whole missions isn't recorded here.
