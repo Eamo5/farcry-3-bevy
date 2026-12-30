@@ -153,6 +153,21 @@ Spinning 4,096 times and then only yielding, with no sleep, was no better:
 transforms were slower in each of four pairs (1.8 ms a frame before, 2.7 after),
 and long freezes too few either way (3 and 1) to tell. It is out too.
 
+The transform freezes turned out to be the test runs' own: started from the
+tools they run at a priority below normal, so on a busy machine the thread with
+the work can wait seconds for its turn. Eight runs like that lost 14.8 s to
+transforms in long freezes; eight at normal priority, as a player's game runs,
+0.04 s. Frame times are best compared at normal priority. HOY_020's crawl in the
+eighth campaign had its thread in the narrow phase, so this doesn't explain it.
+
+The tree is now passed down only before a frame's first physics step; before
+its others only the roots that moved are brought up to date, on one thread
+(`roots_follow`). What hangs off them follows at the next frame's first step,
+and to be drawn; no moving body does. At normal priority the physics stage was
+shorter in each of four pairs of runs (4.6 ms to 9.3 on average, two of the
+older way's runs being slow all round). `FC3_PROPAGATE_ALL=1` passes the tree
+down before every step, to compare.
+
 ## Bodies and transforms
 
 Avian copies every body's transform to its position before each step, moved or

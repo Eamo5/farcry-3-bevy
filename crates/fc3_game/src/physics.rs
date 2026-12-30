@@ -13,6 +13,7 @@ use avian3d::physics_transform::{PhysicsTransformConfig, PhysicsTransformSystems
 use avian3d::prelude::*;
 use avian3d::schedule::LastPhysicsTick;
 use bevy::prelude::*;
+use bevy::transform::systems::{mark_dirty_trees, propagate_parent_transforms, sync_simple_transforms};
 use fc3_formats::terrain::{SectorCoord, TerrainSector, GRID, SECTOR_SIZE};
 
 use crate::cache_assets::Fc3Model;
@@ -37,7 +38,20 @@ impl Plugin for WorldPhysicsPlugin {
             // run outside the physics step.)
             .insert_resource(collider_tree_optimization())
             .insert_resource(narrow_phase_config())
-            .insert_resource(PhysicsTransformConfig { transform_to_position: sync_all(), ..default() })
+            .insert_resource(PhysicsTransformConfig { transform_to_position: sync_all(), propagate_before_physics: propagate_all(), ..default() })
+            .init_resource::<FirstStep>()
+            .add_systems(First, |mut first: ResMut<FirstStep>| first.0 = true)
+            .add_systems(
+                FixedPostUpdate,
+                (
+                    (mark_dirty_trees, propagate_parent_transforms, sync_simple_transforms).chain().run_if(|first: Res<FirstStep>| first.0),
+                    roots_follow.run_if(|first: Res<FirstStep>| !first.0),
+                    |mut first: ResMut<FirstStep>| first.0 = false,
+                )
+                    .chain()
+                    .in_set(PhysicsTransformSystems::Propagate)
+                    .run_if(|| !propagate_all()),
+            )
             .add_systems(FixedPostUpdate, moved_to_position.in_set(PhysicsTransformSystems::TransformToPosition).run_if(|| !sync_all()))
             .add_systems(FixedPostUpdate, check_synced.in_set(PhysicsTransformSystems::TransformToPosition).after(moved_to_position).run_if(|| std::env::var_os("FC3_SYNC_CHECK").is_some()))
             .init_resource::<ModelColliders>()
@@ -54,6 +68,27 @@ impl Plugin for WorldPhysicsPlugin {
 
 fn collider_tree_optimization() -> avian3d::collider_tree::ColliderTreeOptimization {
     avian3d::collider_tree::ColliderTreeOptimization { optimize_in_place: true, ..default() }
+}
+
+/// `FC3_PROPAGATE_ALL=1` (to compare): transforms passed down the whole tree
+/// before every physics step, as Avian does.
+fn propagate_all() -> bool {
+    static ALL: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("FC3_PROPAGATE_ALL").is_some());
+    *ALL
+}
+
+/// Whether the frame's first physics step is still to come.
+#[derive(Resource, Default)]
+struct FirstStep(bool);
+
+/// The frame's later steps: the roots that moved, on one thread. (Bevy's pass
+/// down the tree has workers on every core, which spin while one of them is
+/// held up; run for each of a slow frame's 16 steps it took seconds. What
+/// hangs off them follows at the next frame's first step, and to be drawn.)
+fn roots_follow(mut roots: Query<(&Transform, &mut GlobalTransform), (Changed<Transform>, Without<ChildOf>)>) {
+    for (at, mut global) in &mut roots {
+        global.set_if_neq(GlobalTransform::from(*at));
+    }
 }
 
 /// `FC3_SYNC_ALL=1` (to compare): Avian's own copying of transforms to the
@@ -165,6 +200,26 @@ mod sync_tests {
         let (without, with) = (most(NarrowPhaseConfig::default()), most(narrow_phase_config()));
         assert!(without > 1000, "{without}");
         assert!(with < 20, "{with}");
+    }
+
+    /// In a frame's later steps a root that moved is seen at once, what hangs
+    /// off it at the next frame's first.
+    #[test]
+    fn roots_are_followed_every_step_and_children_every_frame() {
+        let mut world = World::new();
+        let root = world.spawn((Transform::default(), GlobalTransform::default())).id();
+        let child = world.spawn((Transform::from_xyz(0.0, 1.0, 0.0), GlobalTransform::default(), ChildOf(root))).id();
+        let mut later = Schedule::default();
+        later.add_systems(roots_follow);
+        world.get_mut::<Transform>(root).unwrap().translation.x = 5.0;
+        later.run(&mut world);
+        assert_eq!(world.get::<GlobalTransform>(root).unwrap().translation(), Vec3::new(5.0, 0.0, 0.0));
+        assert_eq!(world.get::<GlobalTransform>(child).unwrap().translation(), Vec3::ZERO);
+        world.init_resource::<bevy::transform::StaticTransformOptimizations>();
+        let mut first = Schedule::default();
+        first.add_systems((mark_dirty_trees, propagate_parent_transforms, sync_simple_transforms).chain());
+        first.run(&mut world);
+        assert_eq!(world.get::<GlobalTransform>(child).unwrap().translation(), Vec3::new(5.0, 1.0, 0.0));
     }
 
     #[test]
