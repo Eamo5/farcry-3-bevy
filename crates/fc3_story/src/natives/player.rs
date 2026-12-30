@@ -209,6 +209,7 @@ pub(super) fn register(r: &Reg) -> mlua::Result<()> {
     r.f("CAPI_Companion.CompanionSetFollow", |c, companion: Text| {
         if let Some(id) = companion.id() {
             c.companions.insert(id, crate::Companion::Follow);
+            c.leave_offered(id);
         }
         c.emit(Command::Native { name: "CAPI_Companion.CompanionSetFollow".into(), args: vec![companion.0] });
         true
@@ -216,6 +217,7 @@ pub(super) fn register(r: &Reg) -> mlua::Result<()> {
     r.f("CAPI_Companion.CompanionSetLead", |c, (companion, path, distance): (Text, Text, Num)| {
         if let (Some(id), Some(path)) = (companion.id(), path.id()) {
             c.companions.insert(id, crate::Companion::Lead { path, distance: distance.0.unwrap_or(15.0) as f32 });
+            c.leave_offered(id);
         }
         c.emit(Command::Native { name: "CAPI_Companion.CompanionSetLead".into(), args: vec![companion.0, path.0] });
         true

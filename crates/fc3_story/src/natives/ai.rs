@@ -34,6 +34,7 @@ pub struct Current {
     pub action: u64,
     /// The character reached it and began.
     pub started: bool,
+    pub offered: bool,
 }
 
 #[derive(Default)]
@@ -145,9 +146,21 @@ impl Core {
                 self.action_event(cur.action, "CA_Interrupt", pawn);
             }
         }
-        self.ca.current.insert(pawn, Current { action, started: false });
+        self.ca.current.insert(pawn, Current { action, started: false, offered: false });
         self.emit(Command::Action { pawn, action: Some(action) });
         self.action_event(action, "CA_Select", pawn);
+    }
+
+    /// A companion told to lead or follow leaves a point he took up by
+    /// himself (one a script gave him he keeps). HOY_010's Sam, offered one
+    /// as a reload brought him in, 83 m off, was told to lead on the way
+    /// there, stood at it and never led.
+    pub fn leave_offered(&mut self, pawn: u64) {
+        let Some(cur) = self.ca.current.get(&pawn).copied().filter(|c| c.offered) else { return };
+        self.ca.current.remove(&pawn);
+        self.action_event(cur.action, "CA_Interrupt", pawn);
+        self.release_sync_partners(cur.action, true);
+        self.emit(Command::Action { pawn, action: None });
     }
 
     /// A switched-on point taken up by the nearest free member of its group
@@ -177,6 +190,9 @@ impl Core {
             .min_by(|a, b| a.1.total_cmp(&b.1));
         if let Some((pawn, _)) = taker {
             self.give_action(pawn, action);
+            if let Some(cur) = self.ca.current.get_mut(&pawn) {
+                cur.offered = true;
+            }
         }
     }
 

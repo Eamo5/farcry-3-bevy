@@ -5846,7 +5846,12 @@ of Sam's, 28 m near and 32 m far, that warns on the screen).
   on and free, was offered to the nearest of its group within its reach:
   Sam, who walked off to it and never reached his path's end
   (`Domino_CompanionLead`). A companion leading or following the player
-  is no longer offered points (`Core::offer_action`).
+  is no longer offered points (`Core::offer_action`). In the eighth line he
+  had taken one up before he was told to lead, as a reload brought him in: he
+  walked 83 m to it, stood there and never led. Told to lead or follow, a
+  companion now leaves a point he took up by himself (`leave_offered`); one a
+  script gave him he keeps. B30 completed from its checkpoint twice, a reload
+  in each, though whether he was offered the point there wasn't seen.
 
 * **What a count waits for.** The autopilot's stall report now lists the
   groups blocks count down with their members still alive, whether in

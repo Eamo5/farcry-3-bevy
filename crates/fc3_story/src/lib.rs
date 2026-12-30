@@ -4385,6 +4385,46 @@ end;
         assert_eq!(given, [(10, Some(20))]);
     }
 
+    /// A companion who took up an offered point leaves it when told to lead,
+    /// and is offered none while he does.
+    #[test]
+    fn a_companion_told_to_lead_leaves_the_point_he_took_up() {
+        use fc3_formats::{fcb::Object, hash::name_hash};
+        use std::sync::Arc;
+        let object = |name: &str, fields: Vec<(&str, Vec<u8>)>, children| {
+            Arc::new(Object { name_hash: name_hash(name), fields: fields.into_iter().map(|(n, v)| (name_hash(n), v)).collect(), children })
+        };
+        let entry = |id: u64, component: Arc<Object>| data::Entry {
+            id,
+            name: format!("e{id}"),
+            class: "CEntity".into(),
+            pos: [0.0; 3],
+            angles: [0.0; 3],
+            layer: fc3_formats::world::DEFAULT_MISSION_LAYER,
+            origin: data::Origin::Global,
+            components: object("Components", vec![], vec![component]),
+            fields: object("Entity", vec![], vec![]),
+        };
+        let point = object(
+            "CAIContextualActionComponent",
+            vec![("GroupFilter", 0xABCu32.to_le_bytes().to_vec())],
+            vec![object("Idle", vec![("Radius", 5f32.to_le_bytes().to_vec())], vec![])],
+        );
+        let mut data = StoryData::default();
+        data.entities.insert(10, entry(10, object("CPawn", vec![], vec![])));
+        data.groups.insert(0xABC, vec![10]);
+        data.entities.insert(20, entry(20, point));
+        let mut story = Story::new(ScriptPack::from_bytes(&fc3_formats::scripts::pack(&[])).unwrap(), data).unwrap();
+        let given = |commands: Vec<Command>| -> Vec<(u64, Option<u64>)> {
+            commands.iter().filter_map(|c| if let Command::Action { pawn, action } = c { Some((*pawn, *action)) } else { None }).collect()
+        };
+        story.domino().lua().load(r#"ToggleContextualActionState("20", true)"#).exec().unwrap();
+        assert_eq!(given(story.update(0.0, View::default())), [(10, Some(20))]);
+        story.domino().lua().load(r#"CAPI_Companion.CompanionSetLead("10", "41", 12)"#).exec().unwrap();
+        assert_eq!(given(story.update(0.5, View::default())), [(10, None)]);
+        assert!(given(story.update(1.0, View::default())).is_empty());
+    }
+
     /// A member of its group who comes within reach after a point was
     /// switched on takes it up then (a guard arriving by truck).
     #[test]
