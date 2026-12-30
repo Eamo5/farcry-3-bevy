@@ -118,6 +118,19 @@ without going anywhere, and couldn't jump out (one of BAM_040's falling
 pieces held him twenty minutes). Touching something and falling, but within
 5 cm of one place for 0.5 s, he now stands (`Wedge`), with no landing's hurt.
 
+## A body gone wild
+
+Avian stretches a body's bounds by its speed, with no end to it by default,
+and takes a contact out of its graph by following the body's chain of contacts
+from the start. In a campaign over an hour old, HOY_020 fell to frames of 10 to
+30 s: sampled, the main thread was following such a chain in the narrow phase,
+with some 27,000 contacts about. Which body had them isn't known, nor that its
+speed was the cause; a fresh game from the same checkpoint doesn't do it. The
+stretch now ends at 4 m a step (`MOST_STRETCH`: past 256 m/s, faster than
+anything that is a body here). A body at 200 km/s in a row of 3,000 boxes has 3
+contacts, where it had 1,438. In a freeze with over 4,000 contacts the log names
+the three bodies with the most, with their bounds and speed.
+
 ## Bodies and transforms
 
 Avian copies every body's transform to its position before each step, moved or

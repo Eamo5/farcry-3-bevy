@@ -36,6 +36,7 @@ impl Plugin for WorldPhysicsPlugin {
             // colliders and the story's people about. Our spatial queries
             // run outside the physics step.)
             .insert_resource(collider_tree_optimization())
+            .insert_resource(narrow_phase_config())
             .insert_resource(PhysicsTransformConfig { transform_to_position: sync_all(), ..default() })
             .add_systems(FixedPostUpdate, moved_to_position.in_set(PhysicsTransformSystems::TransformToPosition).run_if(|| !sync_all()))
             .add_systems(FixedPostUpdate, check_synced.in_set(PhysicsTransformSystems::TransformToPosition).after(moved_to_position).run_if(|| std::env::var_os("FC3_SYNC_CHECK").is_some()))
@@ -142,6 +143,30 @@ mod sync_tests {
             println!("{}: {:.4} ms a step", if ours { "moved only" } else { "every body" }, start.elapsed().as_secs_f64() * 2.0);
         }
     }
+    /// A body at a senseless speed among a field of still ones.
+    #[test]
+    fn a_runaway_body_does_not_touch_everything() {
+        let most = |config: NarrowPhaseConfig| {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default(), bevy::mesh::MeshPlugin, bevy::transform::TransformPlugin, PhysicsPlugins::default()))
+                .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(20)))
+                .insert_resource(config)
+                .insert_resource(Gravity(Vec3::ZERO));
+            for i in 0..3000 {
+                app.world_mut().spawn((RigidBody::Static, Collider::cuboid(1.0, 1.0, 1.0), Transform::from_xyz(i as f32 * 2.0, 0.0, 0.0)));
+            }
+            app.finish();
+            app.cleanup();
+            app.update();
+            app.world_mut().spawn((RigidBody::Dynamic, Collider::sphere(0.4), Transform::from_xyz(-1.5, 0.0, 0.0), LinearVelocity(Vec3::X * 2.0e5)));
+            // (3 km a step: within the 6 km of them after the first.)
+            (0..4).map(|_| { app.update(); app.world().resource::<ContactGraph>().active_pairs().len() }).max().unwrap()
+        };
+        let (without, with) = (most(NarrowPhaseConfig::default()), most(narrow_phase_config()));
+        assert!(without > 1000, "{without}");
+        assert!(with < 20, "{with}");
+    }
+
     #[test]
     fn bodies_follow_moved_transforms_and_keep_what_was_set() {
         let mut app = App::new();
@@ -168,6 +193,16 @@ mod sync_tests {
         app.update();
         assert_eq!(x(&app), 2.5, "and follows again after");
     }
+}
+
+/// How far (m) a body's speed stretches its bounds in a step, at most: past
+/// 256 m/s at 64 steps a second. Without an end to it, as Avian has it, one
+/// body gone wild touches all there is for kilometres, and each contact let
+/// go is looked for along the chain of all of them.
+const MOST_STRETCH: f32 = 4.0;
+
+fn narrow_phase_config() -> NarrowPhaseConfig {
+    NarrowPhaseConfig { default_speculative_margin: MOST_STRETCH, ..default() }
 }
 
 /// Marks the child entity holding a terrain sector's heightfield.
