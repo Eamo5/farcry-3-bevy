@@ -149,7 +149,9 @@ that out: 6.60 s of a 6.69 s stage in transforms, and 53 s of processor time
 used, eight cores' worth, with 82 contacts and nothing else to do. Tried and taken out: having them yield after 64 tries and
 sleep 50 us after 256. Transforms took longer in each of three pairs of runs
 (1.3-2.1 ms a frame before, 2.5-3.3 after) and long freezes were no fewer.
-Spinning longer and only yielding, with no sleep, hasn't been tried.
+Spinning 4,096 times and then only yielding, with no sleep, was no better:
+transforms were slower in each of four pairs (1.8 ms a frame before, 2.7 after),
+and long freezes too few either way (3 and 1) to tell. It is out too.
 
 ## Bodies and transforms
 
