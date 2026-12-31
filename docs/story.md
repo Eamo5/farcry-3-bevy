@@ -4837,8 +4837,8 @@ about as non-fighters and the first wave never emptied.
   The autopilot, which doesn't fire at one it can't hit from a fixed gun, was
   turned from him in silence for a quarter of an hour. The story quiet for
   20 s, it now fires his way for 8 s of each 40, to bring him out
-  (`stirs_now`). WIL_050 completed from the checkpoint; whether it came to
-  that there isn't known.
+  (`stirs_now`). WIL_050 completed from the checkpoint without coming to that,
+  so it hasn't been seen in play.
 * **Groups going into combat.** The engine tells the groups scripts watch
   (`CGroupCombatEvent`) when their members' AI states change:
   `<State>Start` as the first member enters idle, investigate, alert or
