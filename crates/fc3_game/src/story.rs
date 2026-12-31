@@ -6195,6 +6195,15 @@ fn names_a_failure(name: &str) -> bool {
     leaf.contains("outofzone") || leaf.contains("fail")
 }
 
+/// Whether it is time to stir a foe out of cover from a fixed gun: the story
+/// quiet a while (s), for some seconds of each stretch.
+fn stirs_now(quiet: f32, now: f32) -> bool {
+    const QUIET: f32 = 20.0;
+    const EVERY: f32 = 40.0;
+    const FOR: f32 = 8.0;
+    quiet > QUIET && now.rem_euclid(EVERY) < FOR
+}
+
 /// How near (m) a trigger's namesakes are left alone with it.
 const NAMESAKES_WITHIN: f32 = 150.0;
 
@@ -8174,8 +8183,11 @@ fn autopilot_loot(
         // (Held where he is, none of him in sight: another, not a shot into
         // the wall in front of him. WIL_050's last three, behind the gas
         // station on the dock, were fired at for hours, and each shot's
-        // crack kept them looking about where they stood.)
-        if clear_point.is_none() && fixed {
+        // crack kept them looking about where they stood. The story long
+        // quiet, a few shots his way now and then all the same, to bring him
+        // out: one of theirs, calm again behind cover and the last left, was
+        // turned from in silence for good.)
+        if clear_point.is_none() && fixed && !stirs_now(host.quiet, now) {
             skipped.insert(actor.id, now + 6.0);
             *shooting = None;
             *last = None;
@@ -9184,6 +9196,7 @@ mod tests {
         put(7, "Triggers/ProximityTrigger_32", 5.0, 7);
         assert_eq!(fatal_namesakes(&data, 1), [1, 2]);
         assert_eq!(fatal_namesakes(&data, 6), [6]);
+        assert!(stirs_now(30.0, 81.0) && !stirs_now(30.0, 100.0) && !stirs_now(5.0, 81.0));
         assert!(names_a_failure("CIT_060_BRIEF_OutOfZone") && names_a_failure("Triggers/JAS_190_NoSuitFail"));
         assert!(!names_a_failure("Triggers/ProximityTrigger_44") && !names_a_failure("Fails/ProximityTrigger_44"));
     }

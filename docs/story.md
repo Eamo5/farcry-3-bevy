@@ -4832,6 +4832,13 @@ about as non-fighters and the first wave never emptied.
   was off it again every second, one of BAM_020 B20's men 59 times in a
   minute. From that block's checkpoint no one was called away more than 4
   times, 18 in all where it was 61, and two or three went back once calm.
+* **The last one behind cover.** In the twelfth line B20's last guard lost the
+  player, calmed down and stood where nothing of him showed from the rifle.
+  The autopilot, which doesn't fire at one it can't hit from a fixed gun, was
+  turned from him in silence for a quarter of an hour. The story quiet for
+  20 s, it now fires his way for 8 s of each 40, to bring him out
+  (`stirs_now`). WIL_050 completed from the checkpoint; whether it came to
+  that there isn't known.
 * **Groups going into combat.** The engine tells the groups scripts watch
   (`CGroupCombatEvent`) when their members' AI states change:
   `<State>Start` as the first member enters idle, investigate, alert or
