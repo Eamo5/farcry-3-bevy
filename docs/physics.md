@@ -180,7 +180,8 @@ test makes, moves, holds, sleeps, switches off and removes bodies for 4,000
 steps, and none is left). Still open: contacts made and let go again within a
 step, as one body with bounds over half the island would. A freeze now logs the
 most contacts held at once, and the widest moving bodies, once that is past
-4,000.
+4,000. A long session alone doesn't bring it: the eleventh campaign came to
+HOY_020 86 minutes into one and went through with no slow step.
 
 ## Few bodies, one thread
 

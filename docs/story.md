@@ -1647,6 +1647,9 @@ whole main story there were four: `SetLocomotionType` (done since),
 `SetAIFactEntityId` with no one named (nothing to do), `CAPI_Pawn.SetupMissionIED`
 and a `ShowUIEvent` named `interaction`. HOY_020's crawl came three hours into
 its first session (`docs/physics.md`); JAS_200's boss was gone after a reload.
+An eleventh, from a new game (2027-01-01), reached them with no crash and no
+lost graphics device, begun again once, from WIL_050 B20 ("Called away, and
+back"). No call of the scripts went unanswered but the one naming no one.
 The fixes along the way are under each mission's heading. What the runs
 still stand in for: the autopilot sets the player down where a player would
 walk, and skips scenes; manual play of whole missions isn't recorded here.
