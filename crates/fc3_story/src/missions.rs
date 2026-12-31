@@ -412,6 +412,10 @@ impl Core {
         if let Some(r) = reason.filter(|&r| r != 0 && text.is_none()) {
             self.warn(format!("MissionBlockFail from {owner}: no string {r} for its reason"));
         }
+        if reason.is_none_or(|r| r == 0) {
+            let block = self.missions.by_owner(owner).map_or_else(|| owner.to_string(), |m| m.id.to_string());
+            self.warn(format!("MissionBlockFail from {block}: it gives no reason"));
+        }
         let quest = self.missions.main_of(owner).is_some_and(Mission::quest);
         self.emit(Command::MissionFailed { text, reload, quest });
         if let Some(m) = self.missions.by_owner(owner).cloned() {

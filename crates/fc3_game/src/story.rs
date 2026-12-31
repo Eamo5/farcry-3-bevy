@@ -3656,6 +3656,7 @@ fn run_story(
                 && !host.used.contains(&(w.0, w.1.clone()))
                 && !host.fatal.contains(&(w.0, w.1.clone()))
                 && !(w.1 == "EnterFOV" && tails.contains(&w.0))
+                && !data.name_of(w.0).is_some_and(names_a_failure)
                 && (!p.driving || matches!(w.1.as_str(), "Enter" | "EnterFOV"))
         });
         // (Long stuck with only a trigger of the mission's own it learned to
@@ -6187,6 +6188,13 @@ const FALL_FATAL_WITHIN: f32 = 12.0;
 /// How long (s) the story is quiet, nothing else to step into, before the
 /// autopilot tries a mission's trigger it learned to leave alone again.
 const FATAL_RETRY_AFTER: f32 = 150.0;
+/// Whether a trigger's own name says it fails the mission (CIT_060's
+/// `OutOfZone`, stepped into seven times running; JAS_190's `NoSuitFail`).
+fn names_a_failure(name: &str) -> bool {
+    let leaf = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
+    leaf.contains("outofzone") || leaf.contains("fail")
+}
+
 /// How near (m) a trigger's namesakes are left alone with it.
 const NAMESAKES_WITHIN: f32 = 150.0;
 
@@ -9176,6 +9184,8 @@ mod tests {
         put(7, "Triggers/ProximityTrigger_32", 5.0, 7);
         assert_eq!(fatal_namesakes(&data, 1), [1, 2]);
         assert_eq!(fatal_namesakes(&data, 6), [6]);
+        assert!(names_a_failure("CIT_060_BRIEF_OutOfZone") && names_a_failure("Triggers/JAS_190_NoSuitFail"));
+        assert!(!names_a_failure("Triggers/ProximityTrigger_44") && !names_a_failure("Fails/ProximityTrigger_44"));
     }
 
     #[test]
