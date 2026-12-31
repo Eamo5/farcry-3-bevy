@@ -393,8 +393,9 @@ is the story's own:
   walk at its own 0.94 m/s and is never a run (the plain injured walk is 0.34
   m/s); men have an injured idle too. A panic takes the panicked idle and
   always runs, on the ordinary run: no panicked one was found. Only the
-  story's own characters are covered, not the encounters' civilians
-  (`villagers`). Seen in the log as she was freed, not yet watched. Whether a
+  story's own characters are covered. Of the encounters that ask for a limp
+  only the wounded rebel's is placed in the world, by one marker of 2,882, and
+  he stays sitting, so the encounters' civilians (`villagers`) have none. Seen in the log as she was freed, not yet watched. Whether a
   character is a woman is told by the name in the world.
 * **Hurt taken unmoved.** `SetAIFactBool <group> Domino_IgnoreHurt <on>`
   (the `SetNPCFact` box: WIL_050's Oliver while his captors are shot round
