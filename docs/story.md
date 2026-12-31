@@ -4813,6 +4813,15 @@ about as non-fighters and the first wave never emptied.
     (`NavMesh::nearest_floor`). A fighter with no line of fire also looks
     for a spot near (in his area) that has one (`npc::find_vantage`). B20
     completed and B25C began.
+* **Called away, and back.** In the eleventh line a bear's cage broke open
+  just as B20's captor was at Oliver: he and the guards looked, were calm 25 s
+  later, and he never went back, so the block waited for good (a shot at the
+  cage by a player kept out of sight would do the same). A character whose AI
+  broke off a story's action goes back to it once he has been calm for 2 s,
+  his synchronised scene's partner with him (`Core::resume_broken_off`). A
+  fight, another order, someone else on the point or its being switched off
+  ends it. Tested, but not yet seen in play: from the checkpoint the cage held
+  and WIL_050 completed without it.
 * **Groups going into combat.** The engine tells the groups scripts watch
   (`CGroupCombatEvent`) when their members' AI states change:
   `<State>Start` as the first member enters idle, investigate, alert or

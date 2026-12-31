@@ -37,6 +37,21 @@ pub struct Current {
     pub offered: bool,
 }
 
+/// An action a character's AI broke off, to go back to once he is calm.
+#[derive(Debug, Clone)]
+pub struct BrokenOff {
+    pawn: u64,
+    action: u64,
+    /// The point was switched on (switched off since, it is over).
+    was_on: bool,
+    /// A synchronised scene's other parts, and who was on each.
+    partners: Vec<(u64, Option<u64>)>,
+    calm_since: Option<f64>,
+}
+
+/// How long (s) he has been calm before he goes back to it.
+const CALM_FOR: f64 = 2.0;
+
 #[derive(Default)]
 pub struct Actions {
     pub current: HashMap<u64, Current>,
@@ -50,6 +65,8 @@ pub struct Actions {
     /// Points ended or broken off, when each is free again (its idle
     /// `CoolDownTime` on) and who was on it: `CA_Available` then.
     pub cooling: Vec<(f64, u64, u64)>,
+    /// Actions broken off by what their characters noticed.
+    pub broken_off: Vec<BrokenOff>,
 }
 
 impl Actions {
@@ -264,6 +281,61 @@ impl Core {
         self.ca.cooling = cooling;
         for (_, action, user) in due {
             self.raise(&Listen::Group(action.to_string(), "CA_Available".into()), vec![Arg::Str("CA_Available".into()), Arg::id(user)]);
+        }
+    }
+
+    /// A character called away from his action by something he noticed: kept
+    /// in mind, with his scene's other parts, to go back to (before those are
+    /// let go).
+    pub fn note_broken_off(&mut self, pawn: u64, action: u64) {
+        let other = self.data.entities.get(&action).map(|e| e.name.clone()).filter(|n| n.contains("SyncAnimLeadActor"));
+        let other = other.map(|n| n.replace("SyncAnimLeadActor", "SyncAnimExtraActor"));
+        let parts: Vec<u64> = self.data.entities.values().filter(|e| other.as_ref() == Some(&e.name)).map(|e| e.id).collect();
+        let partners = parts
+            .into_iter()
+            .map(|p| (p, self.ca.current.iter().find(|(_, c)| c.action == p).map(|(u, _)| *u)))
+            .filter(|(p, user)| user.is_some() || self.ca.enabled.contains(p))
+            .collect();
+        self.ca.broken_off.retain(|b| b.pawn != pawn);
+        self.ca.broken_off.push(BrokenOff { pawn, action, was_on: self.ca.enabled.contains(&action), partners, calm_since: None });
+    }
+
+    /// Those called away go back once they are calm again, the scripts
+    /// waiting on what they were at (WIL_050 B20's captor heard a cage break
+    /// open, looked, calmed down and never went back to Oliver, and the block
+    /// waited for good). A fight ends it, as does anything else given them,
+    /// someone else on the point, or its being switched off.
+    pub fn resume_broken_off(&mut self) {
+        let now = self.time;
+        for mut b in std::mem::take(&mut self.ca.broken_off) {
+            let led = matches!(self.companions.get(&b.pawn), Some(crate::Companion::Lead { .. } | crate::Companion::Follow));
+            let taken = self.ca.current.iter().any(|(p, c)| *p == b.pawn || c.action == b.action);
+            let off = b.was_on && !self.ca.enabled.contains(&b.action);
+            if led || taken || off || self.is_dead(b.pawn) || !self.is_loaded(b.pawn) {
+                continue;
+            }
+            match self.view.spawned.get(&b.pawn).map(|l| l.ai_state) {
+                Some(3) => continue,
+                Some(0) => {}
+                _ => {
+                    b.calm_since = None;
+                    self.ca.broken_off.push(b);
+                    continue;
+                }
+            }
+            if now - *b.calm_since.get_or_insert(now) < CALM_FOR {
+                self.ca.broken_off.push(b);
+                continue;
+            }
+            self.warn(format!("contextual action {}: {} back to it, calm again", b.action, b.pawn));
+            self.give_action(b.pawn, b.action);
+            for (part, user) in b.partners {
+                self.ca.enabled.insert(part);
+                match user.filter(|u| self.is_loaded(*u) && !self.is_dead(*u) && !self.ca.current.contains_key(u)) {
+                    Some(user) => self.give_action(user, part),
+                    None => self.offer_action(part),
+                }
+            }
         }
     }
 

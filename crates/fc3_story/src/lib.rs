@@ -724,6 +724,7 @@ impl Story {
             c.update_moves(dt as f64);
             c.cooled_actions();
             c.offer_enabled_actions();
+            c.resume_broken_off();
             // The world streamed in round a teleported player.
             if c.world_ready_at.is_some_and(|at| c.time >= at) {
                 c.world_ready_at = None;
@@ -1137,6 +1138,7 @@ impl Story {
         {
             let mut c = self.core.borrow_mut();
             let Some(cur) = c.ca.current.remove(&pawn) else { return };
+            c.note_broken_off(pawn, cur.action);
             c.action_event(cur.action, "CA_Interrupt", pawn);
             c.release_sync_partners(cur.action, true);
         }
@@ -4423,6 +4425,59 @@ end;
         story.domino().lua().load(r#"CAPI_Companion.CompanionSetLead("10", "41", 12)"#).exec().unwrap();
         assert_eq!(given(story.update(0.5, View::default())), [(10, None)]);
         assert!(given(story.update(1.0, View::default())).is_empty());
+    }
+
+    /// Called away from a synchronised scene by a noise, its lead goes back
+    /// to it once calm, his partner with him; drawn into a fight, neither.
+    #[test]
+    fn a_character_called_away_goes_back_to_his_action_once_calm() {
+        use fc3_formats::{fcb::Object, hash::name_hash};
+        use std::sync::Arc;
+        let object = |name: &str, children| Arc::new(Object { name_hash: name_hash(name), fields: Default::default(), children });
+        let entry = |id: u64, name: &str, component: &str| data::Entry {
+            id,
+            name: name.into(),
+            class: "CEntity".into(),
+            pos: [0.0; 3],
+            angles: [0.0; 3],
+            layer: fc3_formats::world::DEFAULT_MISSION_LAYER,
+            origin: data::Origin::Global,
+            components: object("Components", vec![object(component, vec![])]),
+            fields: object("Entity", vec![]),
+        };
+        let mut data = StoryData::default();
+        for (id, name, component) in [
+            (10, "captor", "CPawn"),
+            (11, "captive", "CPawn"),
+            (20, "SyncAnimLeadActor_Beating", "CAIContextualActionComponent"),
+            (21, "SyncAnimExtraActor_Beating", "CAIContextualActionComponent"),
+        ] {
+            data.entities.insert(id, entry(id, name, component));
+        }
+        let mut story = Story::new(ScriptPack::from_bytes(&fc3_formats::scripts::pack(&[])).unwrap(), data).unwrap();
+        let given = |commands: Vec<Command>| -> Vec<(u64, Option<u64>)> {
+            commands.iter().filter_map(|c| if let Command::Action { pawn, action } = c { Some((*pawn, *action)) } else { None }).collect()
+        };
+        let seen = |state: u8| {
+            let mut view = View::default();
+            for id in [10, 11] {
+                view.spawned.insert(id, Live { alive: true, ai_state: if id == 10 { state } else { 0 }, ..Default::default() });
+            }
+            view
+        };
+        story.domino().lua().load(r#"SetAIFactEntityId("10", "DominoCAOverride", "20") SetAIFactEntityId("11", "DominoCAOverride", "21")"#).exec().unwrap();
+        assert_eq!(given(story.update(0.0, seen(0))), [(10, Some(20)), (11, Some(21))]);
+        story.action_started(10);
+        story.action_started(11);
+        story.action_interrupted(10);
+        assert_eq!(given(story.update(1.0, seen(1))), [(11, None)]);
+        assert!(given(story.update(20.0, seen(1))).is_empty(), "still looking");
+        assert!(given(story.update(21.0, seen(0))).is_empty(), "only just calm");
+        assert_eq!(given(story.update(23.5, seen(0))), [(10, Some(20)), (11, Some(21))]);
+        story.action_started(10);
+        story.action_interrupted(10);
+        story.update(24.0, seen(3));
+        assert!(given(story.update(30.0, seen(0))).is_empty() && given(story.update(40.0, seen(0))).is_empty(), "after a fight");
     }
 
     /// A member of its group who comes within reach after a point was
