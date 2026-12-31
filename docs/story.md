@@ -5242,6 +5242,16 @@ there checkpoint after checkpoint for an hour:
   tomb's hot water from Badtown. The autopilot now leaves triggers and
   near-points of a graph whose mission (named by the graph's file,
   `BAM_055_MAIN.SHA_Fire_DangerZone.lua`) has completed or failed.
+* **Not where the player isn't let yet.** In the twelfth line Hurk's HUR_040
+  began before its part of the map was open. The autopilot jumped to its camp,
+  was taken back by the bounds, and failed it for having left, 303 times in
+  over two hours, a reload each time. It now steps into no trigger in a closed
+  place (`Bounds::closed`), and a mission all of whose triggers lie in one
+  doesn't hold its focus. The checkpoints made meanwhile were past mending:
+  the jump had taken HUR_040 on, which a player couldn't have, and while it is
+  on, BAM_060's own starting zone is shut. From the last one before the jump
+  BAM_060 was done in under three minutes.
+
 * **Doors close.** Buck's hut (BAM_060_B10C) waits for its door to shut
   behind the player: the trigger inside locks it (`CDoor_Disable`) and the
   `Door` box hears `Closed`. Swing doors stood open for good; they now

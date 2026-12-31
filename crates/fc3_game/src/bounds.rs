@@ -105,6 +105,8 @@ enum Phase {
 /// Where the player is with the bounds, and where he last stood inside.
 #[derive(Resource, Default)]
 pub struct Bounds {
+    /// Whether the zones closed only for a time are in force.
+    conditional: bool,
     phase: Phase,
     /// His place and heading there, and his vehicle's place (if he drove).
     safe: Option<(Vec3, f32, Option<(Entity, Transform)>)>,
@@ -117,6 +119,12 @@ pub struct Bounds {
 
 impl Bounds {
     /// Being taken back (the story's own placements wait).
+    /// Whether a place is closed to the player as the story stands (he would
+    /// be taken back from it).
+    pub fn closed(&self, zones: &Zones, at: Vec3) -> bool {
+        zones.at(at, self.conditional).is_some_and(|e| e.out_of_bounds())
+    }
+
     pub fn returning(&self) -> bool {
         matches!(self.phase, Phase::Returning(_))
     }
@@ -166,6 +174,7 @@ fn keep_in_bounds(
     let here = vehicle.and_then(|v| vehicles.get(v).ok()).map_or(t.translation, |(vt, _, _)| vt.translation);
     // (Not while a scene has the view, nor flying free, nor dead.)
     let busy = p.noclip || health.dead || p.spawning || cinema.as_ref().is_some_and(|c| c.view.is_some());
+    bounds.conditional = conditional;
     let event = if busy { None } else { zones.at(here, conditional) };
     let phase = bounds.phase;
     bounds.phase = match (phase, event) {
@@ -319,6 +328,8 @@ mod tests {
         assert_eq!(z.at(bevy(100.0, 10.0), false), Some(ZoneEvent::OutOfBounds));
         assert_eq!(z.at(bevy(10.0, -100.0), false), None);
         assert_eq!(z.at(bevy(10.0, -100.0), true), Some(ZoneEvent::ConditionalOutOfBounds));
+        assert!(Bounds { conditional: true, ..Default::default() }.closed(&z, bevy(10.0, -100.0)));
+        assert!(!Bounds::default().closed(&z, bevy(10.0, -100.0)), "open once the story has got there");
         assert_eq!(z.at(bevy(500.0, 500.0), true), None);
         assert_eq!(z.at(bevy(99_999.0, 0.0), false), None);
     }

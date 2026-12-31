@@ -2600,12 +2600,14 @@ fn run_story(
         Res<crate::progression::ShopCatalog>, ResMut<crate::progression::ShopOverride>,
         ResMut<crate::progression::PauseMenu>, ResMut<NextState<GameState>>, ResMut<StoryMenuEvents>,
     ),
-    (mut area, mut cinema, mut placements, original_hud, mut mixings): (
+    (mut area, mut cinema, mut placements, original_hud, mut mixings, zones, bounds): (
         ResMut<MissionArea>,
         ResMut<crate::cinema::Cinema>,
         ResMut<EntityPlacements>,
         Res<crate::hud::OriginalHud>,
         ResMut<crate::mixer::Mixings>,
+        Res<crate::bounds::Zones>,
+        Res<crate::bounds::Bounds>,
     ),
     (actions, mut markers, heights, mut voices, driving, vehicle_views, mut seat_requests, mut vehicle_paths, mut drive, guns, helis, spatial): (
         Res<crate::controls::ActionState>,
@@ -3383,6 +3385,13 @@ fn run_story(
         // started across the island failed for CIT_020's triggers drawing
         // the player out of its zone).
         let mut focus = host.story.missions_running();
+        // (Not one all of whose triggers lie where the player isn't let yet:
+        // HUR_040, begun early, held the focus with its camp still closed,
+        // and Buck's hut was never gone to.)
+        focus.retain(|m| {
+            let of = host.story.watched_triggers_of(None, std::slice::from_ref(m));
+            of.is_empty() || !of.iter().all(|w| bounds.closed(&zones, to_bevy(w.2)))
+        });
         // (With none of the story's own taken on, the one whose objective
         // is up too, the latest: JAS_145's brief, "Go talk to Buck.", while
         // a supply run long taken on held the focus and Buck's door was
@@ -3657,6 +3666,10 @@ fn run_story(
                 && !host.fatal.contains(&(w.0, w.1.clone()))
                 && !(w.1 == "EnterFOV" && tails.contains(&w.0))
                 && !data.name_of(w.0).is_some_and(names_a_failure)
+                // (Nor where the player isn't let yet: Hurk's HUR_040, begun
+                // early, had him jump to a camp still closed, be taken back
+                // and fail it 303 times running, BAM_060 left waiting.)
+                && !bounds.closed(&zones, to_bevy(w.2))
                 && (!p.driving || matches!(w.1.as_str(), "Enter" | "EnterFOV"))
         });
         // (Long stuck with only a trigger of the mission's own it learned to
