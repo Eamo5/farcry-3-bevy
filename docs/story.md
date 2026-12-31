@@ -1655,6 +1655,10 @@ triggers there to fail the player (CIT_060's `OutOfZone` seven times running);
 it leaves alone one whose own name says so (`names_a_failure`). CIT_060 B30
 and JAS_220 B30 set no reason of their own as they fail, and a failure with
 none now names its block in the log.
+A twelfth, from a new game (2027-01-01), reached them with no crash and no lost
+graphics device, begun again four times: from WIL_050 B20 ("The last one behind
+cover"), and thrice for HUR_040's closed camp ("Not where the player isn't let
+yet"), the last time from a checkpoint before it.
 The fixes along the way are under each mission's heading. What the runs
 still stand in for: the autopilot sets the player down where a player would
 walk, and skips scenes; manual play of whole missions isn't recorded here.

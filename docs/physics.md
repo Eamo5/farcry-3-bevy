@@ -192,7 +192,9 @@ The minute's log soon showed a stray: a mission's hang glider falling for good,
 however far the player goes, while the ground goes with its part of the map.
 Left 150 m or more behind, empty, one on land is now held where it last stood
 until its ground is there again (`vehicles::hold_left_behind`). Whether such a
-body has to do with the crawl isn't known.
+body has to do with the crawl isn't known. With that in, the twelfth campaign's
+last 100 minutes, HOY_020 among them, had 241 contacts at the most, no body under
+the world and no slow step; but most runs had none before it either.
 
 ## Few bodies, one thread
 
