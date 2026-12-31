@@ -4474,10 +4474,24 @@ end;
         assert!(given(story.update(20.0, seen(1))).is_empty(), "still looking");
         assert!(given(story.update(21.0, seen(0))).is_empty(), "only just calm");
         assert_eq!(given(story.update(23.5, seen(0))), [(10, Some(20)), (11, Some(21))]);
+        // (Switched on, his point isn't offered him while he looks about.)
+        story.domino().lua().load(r#"ToggleContextualActionState("20", true)"#).exec().unwrap();
         story.action_started(10);
         story.action_interrupted(10);
-        story.update(24.0, seen(3));
-        assert!(given(story.update(30.0, seen(0))).is_empty() && given(story.update(40.0, seen(0))).is_empty(), "after a fight");
+        assert_eq!(given(story.update(23.8, seen(1))), [(11, None)]);
+        for t in 0..6 {
+            assert!(given(story.update(25.0 + t as f32, seen(1))).is_empty(), "offered while on edge");
+        }
+        assert!(given(story.update(32.0, seen(0))).is_empty());
+        assert_eq!(given(story.update(34.5, seen(0))), [(10, Some(20)), (11, Some(21))]);
+        story.domino().lua().load(r#"ToggleContextualActionState("20", false)"#).exec().unwrap();
+        story.update(36.0, seen(0));
+        story.domino().lua().load(r#"SetAIFactEntityId("10", "DominoCAOverride", "20")"#).exec().unwrap();
+        story.update(40.0, seen(0));
+        story.action_started(10);
+        story.action_interrupted(10);
+        story.update(41.0, seen(3));
+        assert!(given(story.update(45.0, seen(0))).is_empty() && given(story.update(55.0, seen(0))).is_empty(), "after a fight");
     }
 
     /// A member of its group who comes within reach after a point was

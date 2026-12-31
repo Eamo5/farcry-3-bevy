@@ -200,7 +200,9 @@ impl Core {
         let taker = self
             .groups(&Text(format!("#{group:08X}")))
             .into_iter()
-            .filter(|p| !self.ca.current.contains_key(p) && !busy(p) && self.is_loaded(*p) && fits(self, *p))
+            // (Nor one just called away from an action, until he is calm: still
+            // on edge, he took it and was off it again every second.)
+            .filter(|p| !self.ca.current.contains_key(p) && !busy(p) && !self.called_away(*p) && self.is_loaded(*p) && fits(self, *p))
             .filter_map(|p| Some((p, near(self.position(p)?))))
             // (One its scripts hold takes up only its own post.)
             .filter(|&(p, d)| if self.script_held(p) { self.held_takes(p, d, at) } else { d <= radius })
@@ -298,6 +300,11 @@ impl Core {
             .collect();
         self.ca.broken_off.retain(|b| b.pawn != pawn);
         self.ca.broken_off.push(BrokenOff { pawn, action, was_on: self.ca.enabled.contains(&action), partners, calm_since: None });
+    }
+
+    /// Whether what he noticed still keeps a character from his action.
+    fn called_away(&self, pawn: u64) -> bool {
+        self.ca.broken_off.iter().any(|b| b.pawn == pawn)
     }
 
     /// Those called away go back once they are calm again, the scripts

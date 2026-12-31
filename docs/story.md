@@ -4820,8 +4820,10 @@ about as non-fighters and the first wave never emptied.
   broke off a story's action goes back to it once he has been calm for 2 s,
   his synchronised scene's partner with him (`Core::resume_broken_off`). A
   fight, another order, someone else on the point or its being switched off
-  ends it. Tested, but not yet seen in play: from the checkpoint the cage held
-  and WIL_050 completed without it.
+  ends it. Nor is he offered a point meanwhile: still on edge, he took it and
+  was off it again every second, one of BAM_020 B20's men 59 times in a
+  minute. From that block's checkpoint no one was called away more than 4
+  times, 18 in all where it was 61, and two or three went back once calm.
 * **Groups going into combat.** The engine tells the groups scripts watch
   (`CGroupCombatEvent`) when their members' AI states change:
   `<State>Start` as the first member enters idle, investigate, alert or
