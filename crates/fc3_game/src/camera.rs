@@ -15,6 +15,7 @@ impl Plugin for ScreenshotPlugin {
         }
         app.init_resource::<FrameWork>().add_systems(First, log_freezes).add_systems(Last, end_frame_work);
         add_stretches(app);
+        app.add_systems(Last, physics_census);
         if std::env::var("FC3_HITCH").is_ok() {
             app.add_systems(Last, hitch_log.before(end_frame_work));
         }
@@ -521,6 +522,7 @@ fn log_freezes(
         Option<&avian3d::prelude::LinearVelocity>,
         &GlobalTransform,
     )>,
+    (colliders, movers): (Query<(&avian3d::prelude::ColliderAabb, &avian3d::prelude::ColliderOf)>, MovingBodies),
 ) {
     #[cfg(feature = "original-ui")]
     let loading = loading.is_some_and(|l| l.0);
@@ -537,14 +539,7 @@ fn log_freezes(
                 // One body's bounds over half the island would do it.)
                 let most = contacts.as_ref().map_or(0, |c| c.edges.raw_edges().len());
                 if most > MANY_CONTACTS {
-                    let mut wide: Vec<_> = bodies
-                        .iter()
-                        .filter(|b| b.1.is_some_and(|b| !b.is_static()))
-                        .map(|(name, body, aabb, velocity, at)| ((aabb.max - aabb.min).max_element(), name, body, velocity.map(|v| v.0), at.translation()))
-                        .collect();
-                    // (One that isn't a number first of all.)
-                    wide.sort_by(|a, b| b.0.is_nan().cmp(&a.0.is_nan()).then(b.0.total_cmp(&a.0)));
-                    wide.truncate(3);
+                    let wide = widest_moving(&colliders, &movers, 3);
                     let (kept, asleep) = contacts.as_ref().map_or((0, 0), |c| (c.edges.all_edge_weights().count(), c.sleeping_pairs().len()));
                     warn!("freeze: {most} contacts at once at the most so far, {kept} in the graph now, {asleep} asleep; the widest moving bodies {wide:.1?}");
                 }
@@ -623,6 +618,59 @@ fn process_time() -> Option<f64> {
 #[cfg(not(windows))]
 fn process_time() -> Option<f64> {
     None
+}
+
+/// The moving bodies' colliders with the widest bounds, widest first: how
+/// wide (m; one that isn't a number counts as endless), whose, and where and
+/// how fast that body is. (By collider: a vehicle's hull is a piece of its
+/// own, hung on its body.)
+type Wide = (f32, String, avian3d::prelude::RigidBody, Option<Vec3>, Vec3);
+
+type MovingBodies<'w, 's> = Query<
+    'w,
+    's,
+    (Option<&'static Name>, &'static avian3d::prelude::RigidBody, Option<&'static avian3d::prelude::LinearVelocity>, &'static GlobalTransform),
+>;
+
+fn widest_moving(colliders: &Query<(&avian3d::prelude::ColliderAabb, &avian3d::prelude::ColliderOf)>, bodies: &MovingBodies, most: usize) -> Vec<Wide> {
+    let mut wide: Vec<Wide> = colliders
+        .iter()
+        .filter_map(|(aabb, of)| {
+            let (name, body, velocity, at) = bodies.get(of.body).ok().filter(|b| !b.1.is_static())?;
+            let width = (aabb.max - aabb.min).max_element();
+            let name = name.map_or_else(|| of.body.to_string(), |n| n.to_string());
+            Some((if width.is_nan() { f32::INFINITY } else { width }, name, *body, velocity.map(|v| v.0), at.translation()))
+        })
+        .collect();
+    wide.sort_by(|a, b| b.0.total_cmp(&a.0));
+    wide.truncate(most);
+    wide
+}
+
+/// Once a minute, how the physics stands: the most contacts there have been
+/// at once, those in the graph now, the moving bodies and the widest of them.
+/// (HOY_020's crawl comes after hours, and a freeze's log only once it is
+/// there: what grows towards it should show here first.)
+fn physics_census(
+    time: Res<Time<Real>>,
+    mut next: Local<f32>,
+    contacts: Option<Res<avian3d::prelude::ContactGraph>>,
+    colliders: Query<(&avian3d::prelude::ColliderAabb, &avian3d::prelude::ColliderOf)>,
+    bodies: MovingBodies,
+) {
+    if time.elapsed_secs() < *next {
+        return;
+    }
+    *next = time.elapsed_secs() + 60.0;
+    let Some(contacts) = contacts else { return };
+    info!(
+        "physics: {} contacts at once at the most so far, {} in the graph, {} asleep; {} moving bodies, the widest {:.1?}",
+        contacts.edges.raw_edges().len(),
+        contacts.edges.all_edge_weights().count(),
+        contacts.sleeping_pairs().len(),
+        bodies.iter().filter(|b| !b.1.is_static()).count(),
+        widest_moving(&colliders, &bodies, 2),
+    );
 }
 
 /// (Not as the game starts, its first frames long by nature.)

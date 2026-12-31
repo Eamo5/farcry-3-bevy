@@ -182,6 +182,10 @@ step, as one body with bounds over half the island would. A freeze now logs the
 most contacts held at once, and the widest moving bodies, once that is past
 4,000. A long session alone doesn't bring it: the eleventh campaign came to
 HOY_020 86 minutes into one and went through with no slow step.
+Once a minute the log now has the most contacts held at once so far, those in
+the graph and the two widest moving bodies (`camera::physics_census`), to show
+what grows before the crawl is there. In good order: 101 to 167 contacts at the
+most, and nothing wider than a helicopter's 16.6 m.
 
 ## Few bodies, one thread
 
