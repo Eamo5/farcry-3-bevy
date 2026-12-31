@@ -69,7 +69,7 @@ impl Plugin for VehiclesPlugin {
                 )
                     .run_if(in_state(crate::menu::GameState::Playing)),
             )
-            .add_systems(FixedUpdate, (crate::vehicle_paths::drive_paths, drive, hold_set_down).chain())
+            .add_systems(FixedUpdate, (crate::vehicle_paths::drive_paths, drive, hold_set_down, hold_left_behind).chain())
             .add_message::<StrayHit>()
             .add_message::<PlaceVehicle>()
             .add_systems(Update, place_vehicles.run_if(in_state(crate::menu::GameState::Playing)))
@@ -1882,6 +1882,56 @@ fn hold_set_down(
     }
 }
 
+/// How far off (m) the player has left a mission's vehicle for it to be held
+/// where it stood as its ground goes.
+const LEFT_BEHIND: f32 = 150.0;
+
+/// A mission's vehicle outlasts the ground under it: that goes with its part
+/// of the map as the player leaves, the vehicle only with its mission. Left
+/// far behind, empty, one on land is held where it last stood until its
+/// ground is there again. (A hang glider of BAM_040's time fell 90 km in ten
+/// minutes, and wasn't there to come back to.)
+#[allow(clippy::type_complexity)]
+fn hold_left_behind(
+    spatial: SpatialQuery,
+    players: Query<&Transform, (With<Player>, Without<Vehicle>)>,
+    mut vehicles: Query<(Entity, &mut Transform, &mut LinearVelocity, &mut AngularVelocity, &Vehicle), (With<MissionVehicle>, Without<crate::patrols::PatrolDriver>)>,
+    (colliders, bodies): (Query<&ColliderOf>, Query<&RigidBody>),
+    // Where each last stood, and whether it is held there.
+    mut stood: Local<std::collections::HashMap<Entity, (Transform, bool)>>,
+) {
+    let Ok(player) = players.single() else { return };
+    stood.retain(|e, _| vehicles.contains(*e));
+    let ground = |c: Entity| bodies.get(colliders.get(c).map_or(c, |o| o.body)).is_ok_and(|b| *b == RigidBody::Static);
+    for (e, mut t, mut linear, mut angular, v) in &mut vehicles {
+        if v.kind() == Kind::Boat || v.occupied {
+            stood.remove(&e);
+            continue;
+        }
+        let held = stood.get(&e).is_some_and(|s| s.1);
+        let at = if held { stood[&e].0 } else { *t };
+        if spatial.cast_ray_predicate(at.translation + Vec3::Y * 1.5, Dir3::NEG_Y, 6.0, true, &SpatialQueryFilter::default(), &ground).is_some() {
+            stood.insert(e, (at, false));
+            continue;
+        }
+        // (The player there, one with nothing under it falls, unless it is
+        // still waiting for its ground to come in.)
+        if !held && at.translation.distance(player.translation) < LEFT_BEHIND {
+            stood.remove(&e);
+            continue;
+        }
+        let entry = stood.entry(e).or_insert((at, true));
+        if !entry.1 {
+            debug!("vehicle {}: its ground gone, held where it stood", v.spawn_id);
+        }
+        entry.1 = true;
+        t.translation = entry.0.translation;
+        t.rotation = entry.0.rotation;
+        linear.0 = Vec3::ZERO;
+        angular.0 = Vec3::ZERO;
+    }
+}
+
 /// Explicit test-only dismount: wait for the authored leave listener and
 /// enabled exit, then press normal Interact. Never inject a stand-up callback.
 fn story_exit_test(
@@ -2983,6 +3033,46 @@ mod story_vehicle_tests {
         assert!(!app.world().resource::<StoryVehiclePaths>().owns_controls(100));
         assert!(app.world().get::<Vehicle>(ve).unwrap().brake);
         assert_eq!(arrivals(&app), 1);
+    }
+
+    /// Left far behind, a mission's vehicle stays where it stood as its
+    /// ground goes, and until it is back; with the player there, one whose
+    /// ground gives way falls.
+    #[test]
+    fn a_mission_vehicle_left_behind_does_not_fall_with_its_ground() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default(), bevy::mesh::MeshPlugin, bevy::transform::TransformPlugin, PhysicsPlugins::default()))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_micros(15625)))
+            .add_systems(FixedUpdate, hold_left_behind);
+        app.finish();
+        app.cleanup();
+        let ground = |app: &mut App| app.world_mut().spawn((RigidBody::Static, Collider::cuboid(20.0, 1.0, 20.0), Transform::from_xyz(1000.0, -0.5, 0.0))).id();
+        let run = |app: &mut App, steps: usize| (0..steps).for_each(|_| app.update());
+        let glider = DEFS.iter().position(|d| d.kind == Kind::Glider).unwrap();
+        let me = app.world_mut().spawn((player(), Transform::IDENTITY)).id();
+        let floor = ground(&mut app);
+        run(&mut app, 2);
+        let ve = app
+            .world_mut()
+            .spawn((Vehicle { def: glider, ..vehicle() }, MissionVehicle(500), RigidBody::Dynamic, Collider::cuboid(1.0, 1.0, 1.0), Transform::from_xyz(1000.0, 0.5, 0.0)))
+            .id();
+        // (Asleep, it hangs in the air with its ground gone, held or not.)
+        app.world_mut().entity_mut(ve).insert(SleepingDisabled);
+        let height = |app: &App| app.world().get::<Transform>(ve).unwrap().translation.y;
+        run(&mut app, 60);
+        app.world_mut().despawn(floor);
+        run(&mut app, 200);
+        assert!(height(&app) > 0.3, "fell to {}", height(&app));
+        // (The player back before the ground is.)
+        app.world_mut().get_mut::<Transform>(me).unwrap().translation = Vec3::new(990.0, 0.0, 0.0);
+        run(&mut app, 100);
+        assert!(height(&app) > 0.3, "fell to {} with the player back", height(&app));
+        let floor = ground(&mut app);
+        run(&mut app, 60);
+        assert!(height(&app) > 0.3, "fell to {} on its ground", height(&app));
+        app.world_mut().despawn(floor);
+        run(&mut app, 100);
+        assert!(height(&app) < -1.0, "held in the air at {}", height(&app));
     }
 
     #[test]

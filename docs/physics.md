@@ -187,6 +187,13 @@ the graph and the two widest moving bodies (`camera::physics_census`), to show
 what grows before the crawl is there. In good order: 101 to 167 contacts at the
 most, and nothing wider than a helicopter's 16.6 m.
 
+The minute's log soon showed a stray: a mission's hang glider falling for good,
+90 km down in ten minutes. A mission's vehicle stays as long as its mission,
+however far the player goes, while the ground goes with its part of the map.
+Left 150 m or more behind, empty, one on land is now held where it last stood
+until its ground is there again (`vehicles::hold_left_behind`). Whether such a
+body has to do with the crawl isn't known.
+
 ## Few bodies, one thread
 
 A scene has some 70 bodies that move among 20,000 that don't. Avian went over
